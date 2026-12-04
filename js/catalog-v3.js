@@ -43,6 +43,11 @@
   // Ordre marchand des rayons (slug de catégorie) ; inconnus à la fin, par nom.
   var ORDER = { 'confiseries': 1, 'chocolat': 2, 'dips': 3, 'snacks-chips': 4, 'fromages-tartinables': 5, 'epices': 6, 'sauces': 7, 'patisserie-basics': 8, 'boissons': 9 };
 
+  // Rayons de saison (catégorie créée en admin le temps d'une opération) :
+  // en tête de boutique, avant les box, et une box de ce rayon y reste. Une
+  // fois ses produits remis dans leur catégorie, la section disparaît seule.
+  var SEASON = { 'noel': 1 };
+
   // Termes proposés quand la recherche ne trouve rien (vérifiés sur le catalogue)
   var HINTS = ['bilar', 'OLW', 'salmiak', 'Marabou'];
 
@@ -81,6 +86,7 @@
     boxNote: { fr: 'Composées par Victoria, prêtes à offrir', en: 'Put together by Victoria, ready to gift', sv: 'Utvalda av Victoria, redo att ge bort' },
     boxes: { fr: 'box', en: 'boxes', sv: 'lådor' },
     boxOne: { fr: 'box', en: 'box', sv: 'låda' },
+    seasonUntil: { fr: '{P} jusqu’au {D}', en: '{P} until {D}', sv: '{P} till och med {D}' },
     railFoot: {
       fr: 'Une envie précise&nbsp;? <a href="/contact">Demandez-nous un produit</a> : on l’ajoute au prochain conteneur.',
       en: 'Something specific in mind? <a href="/contact">Ask us for a product</a> and we’ll add it to the next container.',
@@ -259,10 +265,28 @@
     return arr.map(function (x) { return x.v; });
   }
 
+  /* Rayon de saison en promo : « −10 % jusqu'au 24 décembre » quand tous ses
+     produits portent la même remise en pourcentage, active aujourd'hui. */
+  function seasonNote(items) {
+    var r0 = items[0] && items[0].ref;
+    if (!r0 || r0.discountType !== 'percent' || !(r0.discountValue > 0)) return '';
+    if (!(window.SDPrice && window.SDPrice.active(r0))) return '';
+    var same = items.every(function (v) {
+      var r = v.ref || {};
+      return r.discountType === 'percent' && r.discountValue === r0.discountValue && r.discountEnd === r0.discountEnd;
+    });
+    if (!same) return '';
+    var pct = '−' + String(r0.discountValue).replace('.', ',') + ' %';
+    if (!r0.discountEnd) return pct;
+    var loc = { fr: 'fr-FR', en: 'en-GB', sv: 'sv-SE' }[L()] || 'fr-FR';
+    var day = new Date(String(r0.discountEnd).slice(0, 10) + 'T12:00:00').toLocaleDateString(loc, { day: 'numeric', month: 'long' });
+    return tr(T.seasonUntil).replace('{P}', pct).replace('{D}', day);
+  }
+
   function sectionsOf(list) {
     var catsMap = {}, boxes = [];
     list.forEach(function (v) {
-      if (v.isBox) { boxes.push(v); return; }   // les box ont leur section en tête
+      if (v.isBox && !SEASON[v.slug]) { boxes.push(v); return; }   // les box ont leur section en tête
       if (!catsMap[v.catKey]) catsMap[v.catKey] = { key: v.catKey, label: v.catLabel, slug: v.slug, items: [] };
       catsMap[v.catKey].items.push(v);
     });
@@ -270,8 +294,9 @@
     var cats = Object.keys(catsMap).map(function (k) { return catsMap[k]; })
       .sort(function (a, b) { return (oi(a) - oi(b)) || String(a.label).localeCompare(String(b.label)); });
     var sections = [];
+    cats.forEach(function (c) { if (SEASON[c.slug]) sections.push({ key: c.key, title: c.label, note: seasonNote(c.items), items: sortItems(c.items, false) }); });
     if (boxes.length) sections.push({ key: 'box', title: tr(T.boxTitle), note: tr(T.boxNote), items: sortItems(boxes, true), featured: true });
-    cats.forEach(function (c) { sections.push({ key: c.key, title: c.label, items: sortItems(c.items, false) }); });
+    cats.forEach(function (c) { if (!SEASON[c.slug]) sections.push({ key: c.key, title: c.label, items: sortItems(c.items, false) }); });
     return sections;
   }
 

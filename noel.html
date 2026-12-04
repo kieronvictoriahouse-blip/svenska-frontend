@@ -141,7 +141,7 @@
       <p class="sect-eyebrow" data-fr="À offrir" data-en="To give" data-sv="Att ge bort">À offrir</p>
       <h2 class="sect-title" id="bs-shop-h" data-fr="Les cadeaux de <em>Noël</em>" data-en="Christmas <em>gifts</em>" data-sv="<em>Julklappar</em>">Les cadeaux de <em>Noël</em></h2>
     </div>
-    <a class="ct-see-all" id="bs-all" href="/boutique?rayon=box" data-fr="Toutes les box →" data-sv="Alla lådor →" data-en="All boxes →">Toutes les box →</a>
+    <a class="ct-see-all" id="bs-all" href="/boutique?rayon=noel" data-fr="Toute la sélection de Noël →" data-sv="Hela julsortimentet →" data-en="The whole Christmas selection →">Toute la sélection de Noël →</a>
   </div>
   <div id="bs-products" aria-busy="true"></div>
 </section>
@@ -175,13 +175,16 @@
 <div id="footer-root"></div>
 <script src="js/app.js?v=42"></script>
 <script>
-/* Produits de la page : cadeaux et Noël (étiquettes box, lot, cadeau, noel),
-   box d'abord, puis Noël, puis les packs ; 12 cartes au plus. */
+/* Produits de la page : d'abord tout le rayon « Noël » (catégorie noel posée
+   en admin, en promo jusqu'au 24/12), puis cadeaux et Noël par étiquettes
+   (box, noel, lot, cadeau) ; 16 cartes au plus. Rayon vidé après les fêtes :
+   la page retombe d'elle-même sur les étiquettes. */
 function _nlTags(p) { return (p.tags || []).map(function (t) { return String(t).toLowerCase(); }); }
+function _nlRayon(p) { return !!(p.category && p.category.slug === 'noel'); }
 var BS = {
-  filter: function (p) { var t = _nlTags(p); return t.indexOf('box') > -1 || t.indexOf('lot') > -1 || t.indexOf('cadeau') > -1 || t.indexOf('noel') > -1; },
-  rank: function (p) { var t = _nlTags(p); return t.indexOf('box') > -1 ? 0 : t.indexOf('noel') > -1 ? 1 : t.indexOf('lot') > -1 ? 2 : 3; },
-  limit: 12
+  filter: function (p) { var t = _nlTags(p); return _nlRayon(p) || t.indexOf('box') > -1 || t.indexOf('lot') > -1 || t.indexOf('cadeau') > -1 || t.indexOf('noel') > -1; },
+  rank: function (p) { var t = _nlTags(p); return _nlRayon(p) ? 0 : t.indexOf('box') > -1 ? 1 : t.indexOf('noel') > -1 ? 2 : t.indexOf('lot') > -1 ? 3 : 4; },
+  limit: 16
 };
 
 
