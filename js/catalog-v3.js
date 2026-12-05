@@ -1069,6 +1069,8 @@
       if (e.key !== 'sd_cart' && e.key !== null) return;
       updateAllCards(); renderCart();
     });
+    // Panier recalé par le serveur (article épuisé retiré, quantité réduite — app.js)
+    window.addEventListener('sd:panier-recale', function () { updateAllCards(); renderCart(); });
     // Retour arrière servi depuis le cache du navigateur : panier relu, recherche alignée
     window.addEventListener('pageshow', function (e) {
       if (!e.persisted) return;

@@ -219,6 +219,15 @@ window._reprise = (function () { try { return sessionStorage.getItem('sd_reprise
       if (!d.deja_payee && Array.isArray(d.items)) {
         d.items.forEach(function (it) { var k = String(it.id); cart[k] = Math.max(cart[k] || 0, it.qty); });
         saveCart(); updateCartBadge();
+        /* Articles du panier abandonné épuisés depuis : le serveur ne les a
+           pas rendus (ou a réduit la quantité) et dit lesquels — on le dit
+           au client. Puis le panier fusionné est revérifié en entier. */
+        if (Array.isArray(d.retires) && d.retires.length) {
+          sdAfficherRecalage(d.retires.map(function (r) {
+            return { nom: (r.nom && (r.nom[LANG] || r.nom.fr)) || '', avant: r.demande, apres: r.max };
+          }));
+        }
+        sdVerifierPanier();
       }
       if ((d.delivery_mode === 'pickup' && _SD_RETRAIT) || d.delivery_mode === 'mondial_relay' || d.delivery_mode === 'domicile_frais') setDeliveryMode(d.delivery_mode);
       /* Le point relais de la commande abandonnée revient avec le panier :
@@ -254,6 +263,23 @@ window._reprise = (function () { try { return sessionStorage.getItem('sd_reprise
 })();
 
 renderCartPageFull();
+/* Panier revérifié par le serveur à chaque affichage de la page (app.js :
+   sdVerifierPanier, la règle du paiement) : un article épuisé depuis son
+   ajout est retiré, une quantité ramenée au disponible, le total suit et
+   le bandeau le dit. Un recalage vu sur une autre page de la visite
+   s'affiche aussi ici. */
+window.addEventListener('sd:panier-recale', function (e) {
+  sdAfficherRecalage((e && e.detail) || []);
+  renderCartPageFull();
+});
+(function () {
+  try {
+    var att = JSON.parse(sessionStorage.getItem('sd_recalage') || '[]');
+    sessionStorage.removeItem('sd_recalage');
+    if (Array.isArray(att) && att.length) sdAfficherRecalage(att);
+  } catch (e) {}
+})();
+sdVerifierPanier();
 /* Un code gardé de la visite (retour de Stripe) est revalidé, jamais supposé valable */
 if (window._promoInput && !window._appliedPromo && _ckSaved.promo) {
   if (typeof PRODUCTS !== 'undefined' && PRODUCTS.length) applyPromoCode();
@@ -409,6 +435,7 @@ function _renderCartPage() {
 
   if (entries.length === 0) {
     window._lastTotal = null;
+    window._lastSubtotal = null;
     if (typeof sdAfficherPrecommande === 'function') sdAfficherPrecommande(null);
     root.innerHTML = `
       <div class="cart-page-empty">
@@ -720,6 +747,7 @@ function _renderCartPage() {
   const _relayShipLabel = (_isFreeShip || subtotal >= freeThreshold) ? (LANG==='sv'?'Gratis':LANG==='en'?'Free':'Offerte') : fmtPrice(baseShipping);
   const _payBtnLabel = window._payInFlight ? '…' : _payLabel();
   window._lastTotal = _totalToPay;
+  window._lastSubtotal = subtotal;
   const _noteOpen = !!(window._noteOpen || (window._orderNote || '').trim());
   const _promoOpen = !!(window._promoOpen || _promoInputVal || _promoMsgToShow);
   const _shipLineVal = window._deliveryMode === 'pickup'
@@ -1017,21 +1045,10 @@ async function doCheckout() {
   let session = null;
   try { session = JSON.parse(localStorage.getItem('sd_customer_v1') || 'null'); } catch(e) {}
 
-  // Build item list
-  const items = Object.entries(cart)
-    .filter(([,q]) => q > 0)
-    .map(([key, qty]) => {
-      const ri = key.indexOf('_');
-      const idStr = ri === -1 ? key : key.slice(0, ri);
-      const variant = ri === -1 ? undefined : key.slice(ri + 1);
-      const idInt = parseInt(idStr);
-      let id = idStr;
-      if (!isNaN(idInt) && /^\d+$/.test(idStr)) {
-        const p = PRODUCTS.find(x => x.id === idInt || String(x.id) === idStr);
-        if (p && p.uuid) id = p.uuid;
-      }
-      return Object.assign({ id, quantity: qty }, variant ? { variant } : {});
-    });
+  /* Lignes du panier, dans l'ordre : un refus de stock (409) désigne ses
+     lignes par leur position dans cette liste (cadeaux ajoutés après). */
+  const _lignes = sdLignesPanier();
+  const items = _lignes.map(l => l.item);
 
   // Cadeau offert : envoyé si un choix est fait et le seuil atteint (revalidé côté serveur)
   try {
@@ -1113,6 +1130,8 @@ async function doCheckout() {
         // Arrivée par un email de relance : le serveur y retrouve le cadeau éventuel.
         ...(window._reprise ? { reprise: window._reprise } : {}),
         promo_code: window._appliedPromo?.code || null,
+        // Sous-total affiché : le serveur note tout écart avec le sien (logs).
+        ...(window._lastSubtotal != null ? { sous_total: Math.round(window._lastSubtotal * 100) / 100 } : {}),
         customer_note: (window._orderNote || '').trim() || null,
         ...(window._deliveryMode === 'mondial_relay' && window._selectedRelay ? {
           relay_point_id: window._selectedRelay.id,
@@ -1135,7 +1154,17 @@ async function doCheckout() {
       return;                              // le bouton reste « … » jusqu'au départ
     }
     _setPayBusy(false);
-    if (data.code === 'OUT_OF_STOCK') {
+    if (data.code === 'OUT_OF_STOCK' && Array.isArray(data.ajustements) && data.ajustements.length) {
+      /* Le panier se recale seul sur la réponse du serveur (articles
+         épuisés retirés, quantités réduites) : le total affiché change, le
+         bandeau dit pourquoi, et le client relit le nouveau montant avant
+         de repayer. Jamais de départ vers Stripe avec un autre montant
+         que celui qu'il a sous les yeux. */
+      sdAppliquerAjustements(data.ajustements, _lignes);
+      // Panier vidé : le bandeau au-dessus du panier vide suffit.
+      if (Object.values(cart).some(q => q > 0)) _showPayError(LANG === 'en' ?'Your cart has changed (see above) and its total has been updated. Nothing was charged: check the new total, then click Pay again.' : LANG === 'sv' ? 'Din varukorg har ändrats (se ovan) och totalen har uppdaterats. Inget har debiterats: kontrollera den nya totalen och klicka på Betala igen.' : 'Votre panier a changé (voir en haut de la page) et son total a été mis à jour. Rien n’a été débité : vérifiez le nouveau total, puis cliquez à nouveau sur Payer.');
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (data.code === 'OUT_OF_STOCK') {
       // Stock insuffisant refusé par le serveur : la liste s'affiche au-dessus du bouton.
       const lines = (data.items || []).map(function(it){
         const s = it.available > 0
@@ -1199,6 +1228,7 @@ window.addEventListener('pageshow', function (e) {
   if (!e.persisted) return;
   window._payInFlight = false;
   renderCartPageFull();
+  sdVerifierPanier();
 });
 
 // Re-render when API products load (handles timing with PRODUCTS array)

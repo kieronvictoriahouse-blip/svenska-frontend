@@ -297,9 +297,9 @@ function sdRevaliderPanier(){
 }
 function sdLigneRecalage(c){
   return c.apres<=0
-    ? (LANG==='en'?(c.nom+' is no longer available and was removed')
-      :LANG==='sv'?(c.nom+' finns inte längre och togs bort')
-      :(c.nom+" n'est plus disponible et a été retiré"))
+    ? (LANG==='en'?(c.nom+' is no longer available and was removed from your cart')
+      :LANG==='sv'?(c.nom+' finns inte längre och har tagits bort ur din varukorg')
+      :(c.nom+" n'est plus disponible et a été retiré de votre panier"))
     : (LANG==='en'?(c.nom+': quantity reduced to '+c.apres)
       :LANG==='sv'?(c.nom+': antal minskat till '+c.apres)
       :(c.nom+' : quantité ramenée à '+c.apres));
@@ -335,13 +335,85 @@ function sdAfficherRecalage(changes){
   };
   var t=function(o){return o[LANG]||o.fr;};
   var n=document.getElementById('sd-recalage');
-  if(!n){n=document.createElement('div');n.id='sd-recalage';n.className='sd-recalage';n.setAttribute('role','status');root.parentNode.insertBefore(n,root);}
+  if(!n){n=document.createElement('div');n.id='sd-recalage';n.className='sd-recalage';n.setAttribute('role','status');root.parentNode.insertBefore(n,root);n._sdChanges=[];}
+  /* Plusieurs recalages peuvent se suivre (catalogue, serveur, reprise
+     d'un panier relancé) : le bandeau les cumule au lieu d'effacer le
+     précédent. Un même article garde sa quantité de départ. */
+  changes.forEach(function(c){var d=(n._sdChanges||(n._sdChanges=[])).find(function(x){return x.nom===c.nom;});if(d)d.apres=c.apres;else n._sdChanges.push({nom:c.nom,avant:c.avant,apres:c.apres});});
+  changes=n._sdChanges;
   n.innerHTML='<strong>'+t(T.tete)+'</strong>'
     +'<ul>'+changes.map(function(c){return '<li>'+_sdAttr(sdLigneRecalage(c))+'</li>';}).join('')+'</ul>'
     +'<span class="sd-recalage-foot">'+t(T.pied)+'</span>'
     +'<button type="button" class="sd-recalage-x" aria-label="'+t(T.fermer)+'">'+_sdIcons.close+'</button>';
   n.querySelector('button').onclick=function(){n.remove();};
 }
+/* ── Panier revérifié par le serveur ──────────────────────────────
+   Le recalage ci-dessus ne voit que le catalogue chargé. Un article
+   masqué depuis sa rupture n'y figure plus : le panier continuait de
+   l'afficher depuis sa copie locale (sd_cart_products), prix compris,
+   puis le paiement le sautait — 04/12 : 16 articles / 51,76 € au panier,
+   8 / 31,56 € chez Stripe. Le serveur (/api/panier/verifier, la règle
+   même du paiement) dit ligne par ligne ce qui reste en vente ; le
+   panier retire ou réduit, puis annonce le changement (événement
+   sd:panier-recale). Réseau ou serveur en panne : rien ne bouge, le
+   paiement revérifie de toute façon. */
+function sdLignesPanier(){
+  return Object.entries(cart).filter(function(e){return e[1]>0;}).map(function(e){
+    var key=e[0],ri=key.indexOf('_'),idStr=ri===-1?key:key.slice(0,ri),id=idStr;
+    // Ancien panier : numéro de produit → uuid quand le catalogue le connaît.
+    if(/^\d+$/.test(idStr)){var p=((typeof PRODUCTS!=='undefined'&&PRODUCTS)||[]).find(function(x){return String(x.id)===idStr;});if(p&&p.uuid)id=p.uuid;}
+    var item={id:id,quantity:e[1]};if(ri!==-1)item.variant=key.slice(ri+1);
+    return{key:key,item:item};
+  });
+}
+/* `lignes` : la liste envoyée (sdLignesPanier), dont `index` désigne une
+   ligne. On ne fait que baisser : un panier modifié pendant la requête
+   garde ce que le client a retiré entre-temps. */
+function sdAppliquerAjustements(ajustements,lignes){
+  var changes=[];
+  (ajustements||[]).forEach(function(a){
+    var l=a&&lignes[a.index];if(!l)return;
+    var avant=cart[l.key]||0;if(!(avant>0))return;
+    var apres=Math.max(0,Math.min(avant,Math.trunc(Number(a.max)||0)));
+    if(apres===avant)return;
+    if(apres<=0)delete cart[l.key];else cart[l.key]=apres;
+    changes.push({nom:(a.nom&&(a.nom[LANG]||a.nom.fr))||_sdT('Un article','An item','En vara'),avant:avant,apres:apres});
+  });
+  if(changes.length){
+    saveCart();updateCartBadge();renderCartDrawer();
+    try{window.dispatchEvent(new CustomEvent('sd:panier-recale',{detail:changes}));}catch(e){}
+  }
+  return changes;
+}
+function sdVerifierPanier(){
+  var lignes=sdLignesPanier();
+  if(!lignes.length)return Promise.resolve([]);
+  var api=(window.SD_SITE&&SD_SITE.api)||window.SD_API_URL||'https://admin.swedishcravings.fr';
+  return sdFetch(api+'/api/panier/verifier',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:lignes.map(function(l){return l.item;})})})
+    .then(function(r){return r.ok?r.json():null;})
+    .then(function(d){
+      if(!d||!Array.isArray(d.ajustements))return[];
+      try{sessionStorage.setItem('sd_verif_t',String(Date.now()));}catch(e){}
+      return sdAppliquerAjustements(d.ajustements,lignes);
+    })
+    .catch(function(){return[];});
+}
+/* Hors page panier : au plus une vérification toutes les 2 minutes par
+   visite (chargement de page, ouverture du tiroir). La page panier, elle,
+   vérifie à chaque affichage. */
+function sdVerifierPanierAuBesoin(){
+  try{if(Date.now()-(+sessionStorage.getItem('sd_verif_t')||0)<120000)return Promise.resolve([]);}catch(e){}
+  return sdVerifierPanier();
+}
+/* Recalage vu hors de la page panier : dit tout de suite (tiroir ouvert
+   ou toast), et gardé pour le bandeau de la page panier. */
+window.addEventListener('sd:panier-recale',function(e){
+  if(typeof renderCartPageFull==='function')return;   // la page panier a son bandeau
+  var ch=(e&&e.detail)||[];if(!ch.length)return;
+  try{var att=JSON.parse(sessionStorage.getItem('sd_recalage')||'[]');sessionStorage.setItem('sd_recalage',JSON.stringify(att.concat(ch)));}catch(x){}
+  showToast(ch.map(sdLigneRecalage).join(' · '));
+});
+window.addEventListener('load',function(){try{if(typeof renderCartPageFull!=='function'&&Object.values(cart).some(function(q){return q>0;}))sdVerifierPanierAuBesoin();}catch(e){}});
 function _sdCartQtyForProduct(cid){let n=0;Object.keys(cart).forEach(function(k){var ri=k.indexOf('_');var base=ri===-1?k:k.slice(0,ri);if(base===String(cid))n+=cart[k]||0;});return n;}
 function _sdStockMsg(kind,n){if(kind==='out')return LANG==='en'?'Out of stock':LANG==='sv'?'Slut i lager':'Produit épuisé';if(kind==='max')return LANG==='en'?'Maximum available quantity reached':LANG==='sv'?'Max antal i lager nått':'Quantité maximale en stock atteinte';return LANG==='en'?('Only '+n+' left in stock'):LANG==='sv'?(n+' kvar i lager'):('Il ne reste que '+n+' en stock');}
 /* Ajout au panier. Le tiroir s'ouvre et confirme lui-même l'ajout (bandeau
@@ -421,7 +493,7 @@ function _sdRemember(id){var a=document.activeElement,box=document.getElementByI
 function _sdRestore(id,fallback){var a=_sdOpeners[id];delete _sdOpeners[id];if(!a||!a.isConnected||!a.getClientRects().length)a=fallback?document.querySelector(fallback):null;if(a&&a.getClientRects().length){try{a.focus({preventScroll:true});}catch(e){}}}
 function _sdFocusables(root){return[].filter.call(root.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'),function(x){return x.getClientRects().length>0;});}
 function _sdExpanded(sel,v){document.querySelectorAll(sel).forEach(function(b){b.setAttribute('aria-expanded',v?'true':'false');});}
-function openCart(){renderCartDrawer();const d=document.getElementById('cart-drawer');if(!d)return;const was=d.classList.contains('open');if(!was)_sdRemember('cart-drawer');d.classList.add('open');document.getElementById('drawer-overlay')?.classList.add('open');_sdExpanded('.btn-cart',true);_sdSyncLayers();if(!was)setTimeout(()=>{if(d.classList.contains('open')&&!d.contains(document.activeElement))d.querySelector('.drawer-close')?.focus({preventScroll:true});},60);}
+function openCart(){renderCartDrawer();sdVerifierPanierAuBesoin();const d=document.getElementById('cart-drawer');if(!d)return;const was=d.classList.contains('open');if(!was)_sdRemember('cart-drawer');d.classList.add('open');document.getElementById('drawer-overlay')?.classList.add('open');_sdExpanded('.btn-cart',true);_sdSyncLayers();if(!was)setTimeout(()=>{if(d.classList.contains('open')&&!d.contains(document.activeElement))d.querySelector('.drawer-close')?.focus({preventScroll:true});},60);}
 /* closeCart(false) : sans rendre le focus (on quitte la page par un lien) */
 function closeCart(restore){const d=document.getElementById('cart-drawer');const was=!!(d&&d.classList.contains('open'));d?.classList.remove('open');document.getElementById('drawer-overlay')?.classList.remove('open');_sdExpanded('.btn-cart',false);_sdSyncLayers();const n=document.getElementById('drawer-note');if(n)n.textContent='';if(was&&restore!==false)_sdRestore('cart-drawer','.btn-cart');}
 function setLang(l){if(!UI[l])l=SD_SITE.defaultLang;LANG=l;saveLang(l);document.documentElement.lang=l;document.querySelectorAll('[data-sv]').forEach(el=>{const v=el.getAttribute('data-'+l);if(v!==null)el.innerHTML=v;});document.querySelectorAll('[data-sv-ph]').forEach(el=>{const v=el.getAttribute('data-'+l+'-ph');if(v)el.placeholder=v;});document.querySelectorAll('[data-sv-aria]').forEach(el=>{const v=el.getAttribute('data-'+l+'-aria');if(v)el.setAttribute('aria-label',v);});document.querySelectorAll('.lang-btn').forEach(b=>{const on=b.dataset.lang===l;b.classList.toggle('active',on);b.setAttribute('aria-pressed',on?'true':'false');});renderCartDrawer();updateCartBadge();sdFillShipping();sdFillSek();_sdWaRefresh();if(l==='sv')loadSekRate();if(typeof refreshSuggestLang==='function')refreshSuggestLang();try{window.dispatchEvent(new CustomEvent('sd:lang',{detail:l}));}catch(e){}if(typeof onLangChange==='function')onLangChange(l);}
