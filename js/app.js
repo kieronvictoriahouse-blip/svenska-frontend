@@ -733,6 +733,12 @@ function renderWhatsAppBubble(){
   document.body.appendChild(a);_sdWaRefresh();
 }
 
+/* ── Arrivage : carte « nouveautés et retours en stock » ──────────────
+   Chargée après la page (js/sd-arrivage.js), qui ne fait rien s'il n'y a
+   pas d'arrivage en cours. Données : /api/arrivage, remplies toutes seules
+   par les tickets de caisse et les réceptions du back-office. */
+function sdLoadArrivage(){if(window._sdArrivageLoad)return;window._sdArrivageLoad=true;var go=function(){var s=document.createElement('script');s.src='/js/sd-arrivage.js?v=1';s.async=true;document.body.appendChild(s);};if('requestIdleCallback' in window)requestIdleCallback(go,{timeout:2500});else setTimeout(go,1200);}
+
 /* ── Panier non validé : message d'aide + WhatsApp Victoria ────────────
    Quand le client RESSORT de Stripe sans avoir payé (il est renvoyé sur le
    panier, panier encore plein), on propose un coup de main en direct via
@@ -802,7 +808,7 @@ var SD_SEASONS=[
 ];
 function _sdToday(){try{return new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Paris'});}catch(e){return new Date().toISOString().slice(0,10);}}
 function sdSeasonBannerHTML(){var t=_sdToday();var s=SD_SEASONS.filter(function(x){return(!x.from||t>=x.from)&&t<=x.until;})[0];if(!s)return'';return'<a id="sd-season" class="sd-season" href="'+_sdAttr(s.href)+'" data-sv="'+_sdAttr(s.sv)+'" data-fr="'+_sdAttr(s.fr)+'" data-en="'+_sdAttr(s.en)+'">'+_sdAttr(s[LANG]||s.fr)+'</a>';}
-function initPage(activePage){window._activePage=activePage;document.body.classList.add('js-ready');var _hr=document.getElementById('header-root');var _fr=document.getElementById('footer-root');if(_hr)_hr.innerHTML=renderHeader(activePage);if(_fr)_fr.innerHTML=renderFooter();if(SD_WL._ready){if(_hr)_hr.classList.add('wl-ready');if(_fr)_fr.classList.add('wl-ready');}setLang(LANG);updateCartBadge();renderCartDrawer();if(LANG==='sv')loadSekRate();initScrollReveal();initHeaderShrink();renderSuggestionWidget();renderWhatsAppBubble();initCartHelp();/* Marque dans le titre : on n'y touche que si elle n'y est pas déjà, sans jamais couper le titre SEO */if(SD_WL.brand_name&&document.title.indexOf(SD_WL.brand_name)===-1){document.title=document.title.replace(/([|—–])[^|—–]*$/,'$1 '+SD_WL.brand_name);const _m=document.querySelector('meta[property="og:title"]');if(_m)_m.setAttribute('content',document.title);}sdInitA11y();}
+function initPage(activePage){window._activePage=activePage;document.body.classList.add('js-ready');var _hr=document.getElementById('header-root');var _fr=document.getElementById('footer-root');if(_hr)_hr.innerHTML=renderHeader(activePage);if(_fr)_fr.innerHTML=renderFooter();if(SD_WL._ready){if(_hr)_hr.classList.add('wl-ready');if(_fr)_fr.classList.add('wl-ready');}setLang(LANG);updateCartBadge();renderCartDrawer();if(LANG==='sv')loadSekRate();initScrollReveal();initHeaderShrink();renderSuggestionWidget();renderWhatsAppBubble();initCartHelp();sdLoadArrivage();/* Marque dans le titre : on n'y touche que si elle n'y est pas déjà, sans jamais couper le titre SEO */if(SD_WL.brand_name&&document.title.indexOf(SD_WL.brand_name)===-1){document.title=document.title.replace(/([|—–])[^|—–]*$/,'$1 '+SD_WL.brand_name);const _m=document.querySelector('meta[property="og:title"]');if(_m)_m.setAttribute('content',document.title);}sdInitA11y();}
 
 /* Annonce « A · B · C » découpée en messages : sur mobile, seul le premier
    s'affiche, sur une ligne (voir .ann-seg dans style.css). */

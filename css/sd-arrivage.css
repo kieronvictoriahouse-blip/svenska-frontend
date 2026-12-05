@@ -1,0 +1,177 @@
+/* ═══════════════════════════════════════════
+   ARRIVAGE — carte « nouveautés et retours en stock » (js/sd-arrivage.js)
+   En bas à gauche, à l'opposé de la bulle WhatsApp. Non bloquante : pas de
+   voile, la page reste utilisable. Sous les surcouches (panier, menu,
+   recherche) et effacée quand l'une d'elles est ouverte ; au-dessus de la
+   barre d'achat collante de la fiche produit.
+═══════════════════════════════════════════ */
+.sda-card {
+  position: fixed; left: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 245;
+  width: 392px; max-width: calc(100vw - 40px);
+  background: var(--warm-white); color: var(--midnight);
+  border: 1px solid var(--linen); border-radius: 2px; box-shadow: var(--shadow-lg);
+  padding: 22px 22px 0;
+  font-family: var(--font-body);
+  transition: bottom 0.3s ease, opacity 0.2s ease, visibility 0s;
+}
+.sda-card[hidden], .sda-tab[hidden] { display: none; }
+
+.sda-title {
+  font-family: var(--font-display); font-weight: 300; font-size: 28px; line-height: 1.12;
+  color: var(--midnight); padding-right: 40px; text-wrap: balance;
+}
+.sda-title em { font-style: italic; color: var(--lingon); }
+.sda-title:focus { outline: none; }
+.sda-title:focus-visible { outline: 2px solid var(--midnight); outline-offset: 3px; }
+.sda-lead { font-size: 17px; line-height: 1.5; color: var(--slate); margin: 6px 0 16px; }
+
+.sda-close {
+  position: absolute; top: 8px; right: 8px; width: 44px; height: 44px;
+  display: flex; align-items: center; justify-content: center;
+  background: none; border: none; border-radius: 1px; color: var(--slate);
+  transition: color 0.15s;
+}
+.sda-close:hover { color: var(--midnight); }
+.sda-close:focus-visible { outline: 2px solid var(--midnight); outline-offset: -4px; }
+
+/* Rail de vignettes : défile à l'horizontale, la suivante dépasse un peu */
+.sda-rail {
+  list-style: none; display: flex; gap: 12px;
+  margin: 0 -22px; padding: 2px 22px 16px; scroll-padding: 0 22px;
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+  scrollbar-width: thin; scrollbar-color: var(--linen) transparent;
+}
+.sda-item { position: relative; flex: 0 0 118px; scroll-snap-align: start; min-width: 0; }
+.sda-img {
+  position: relative; aspect-ratio: 1; overflow: hidden;
+  background: var(--cream); border: 1px solid var(--linen);
+  transition: border-color 0.2s;
+}
+.sda-img img { width: 100%; height: 100%; object-fit: contain; padding: 8px; transition: transform 0.35s ease; }
+.sda-item:hover .sda-img { border-color: var(--driftwood); }
+.sda-item:hover .sda-img img { transform: scale(1.04); }
+
+.sda-badge {
+  position: absolute; top: 6px; left: 6px; z-index: 1;
+  font-family: var(--font-ui); font-size: 11px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase;
+  line-height: 1; padding: 4px 6px 3px; border-radius: 1px; white-space: nowrap;
+}
+.sda-badge--nouveau { background: var(--heather); color: var(--on-heather); }
+.sda-badge--retour  { background: var(--lingon); color: var(--snow); }
+
+.sda-add {
+  position: absolute; right: 6px; bottom: 6px; z-index: 2;
+  width: 32px; height: 32px; padding: 0; border: none; border-radius: 1px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--heather); color: var(--on-heather);
+  transition: background 0.2s, transform 0.15s;
+}
+.sda-add::before { content: ""; position: absolute; inset: -6px; }
+.sda-add:hover { background: var(--heather-mid); }
+.sda-add:active { transform: scale(0.94); }
+.sda-add:focus-visible { outline: 2px solid var(--midnight); outline-offset: 2px; }
+
+/* Le nom est le lien, étiré sur toute la vignette ; « + » reste au-dessus */
+.sda-link {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin-top: 8px; font-family: var(--font-display); font-size: 16px; font-weight: 600; line-height: 1.2; color: var(--midnight);
+}
+.sda-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.sda-item:hover .sda-link { text-decoration: underline; text-decoration-color: var(--birch); text-underline-offset: 3px; }
+.sda-link:focus-visible { outline: none; }
+.sda-link:focus-visible::after { outline: 2px solid var(--midnight); outline-offset: 2px; }
+.sda-price {
+  display: block; margin-top: 3px;
+  font-family: var(--font-display); font-size: 18px; font-weight: 600; line-height: 1.2;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.sda-old { font-weight: 400; font-size: 14px; color: var(--dust); text-decoration: line-through; }
+.sda-sale { color: #C0392B; }
+
+.sda-all {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 -22px; padding: 0 22px; min-height: 50px;
+  border-top: 1px solid var(--linen);
+  font-family: var(--font-ui); font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+  color: var(--heather-text); transition: color 0.15s;
+}
+.sda-all svg { transition: transform 0.2s ease; }
+.sda-all:hover { color: var(--midnight); }
+.sda-all:hover svg { transform: translateX(3px); }
+.sda-all:focus-visible { outline: 2px solid var(--midnight); outline-offset: -4px; }
+
+/* Onglet replié : vignettes empilées + « Nouvel arrivage · 4 », et un × */
+.sda-tab {
+  position: fixed; left: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 239;
+  display: flex; align-items: stretch;
+  background: var(--warm-white); border: 1px solid var(--linen); border-radius: 2px; box-shadow: var(--shadow-md);
+  transition: bottom 0.3s ease, opacity 0.2s ease, visibility 0s;
+}
+.sda-tab-open {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px 0 9px;
+  background: none; border: none; color: var(--midnight);
+  font-family: var(--font-ui); font-size: 11px; font-weight: 500; letter-spacing: 1.6px; text-transform: uppercase;
+}
+.sda-tab-pics { display: flex; }
+.sda-tab-pics img {
+  width: 28px; height: 28px; object-fit: contain; padding: 2px;
+  background: var(--cream); border: 1px solid var(--linen); border-radius: 1px;
+}
+.sda-tab-pics img + img { margin-left: -9px; }
+.sda-tab-n { color: var(--heather-text); }
+.sda-tab-open:hover .sda-tab-txt { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--birch); }
+.sda-tab-x {
+  width: 40px; display: flex; align-items: center; justify-content: center;
+  background: none; border: none; border-left: 1px solid var(--linen); color: var(--heather-text);
+  transition: color 0.15s;
+}
+.sda-tab-x:hover { color: var(--midnight); }
+.sda-tab-open:focus-visible, .sda-tab-x:focus-visible { outline: 2px solid var(--midnight); outline-offset: -3px; }
+
+/* Cohabitation avec le reste de la page */
+body.sd-atc-visible .sda-card,
+body.sd-atc-visible .sda-tab { bottom: calc(var(--sd-atc-h, 72px) + 16px); }
+body.sd-layer-open .sda-card,
+body.sd-layer-open .sda-tab,
+body.sd-at-end .sda-tab { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.2s, visibility 0s linear 0.2s; }
+
+/* Boutique en tablette et mobile : au-dessus de sa barre panier, et
+   effacée quand le panier de la boutique est déplié */
+@media (max-width: 1099px) {
+  body:has(.c3-mobar) .sda-card,
+  body:has(.c3-mobar) .sda-tab { bottom: calc(var(--c3-mobar-h, 112px) + 8px); }
+}
+body:has(#c3-sheet:not([hidden])) .sda-card,
+body:has(#c3-sheet:not([hidden])) .sda-tab { opacity: 0; visibility: hidden; pointer-events: none; }
+
+/* Mouvement : la carte monte, les vignettes suivent une à une */
+.sda-card.is-in { animation: sda-in 0.46s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.sda-card.is-in .sda-item { animation: sda-item 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(140ms + var(--i, 0) * 60ms); }
+.sda-card.is-out { animation: sda-out 0.2s ease-in both; }
+.sda-tab:not([hidden]) { animation: sda-tab-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.sda-tab.is-out { animation: sda-out 0.18s ease-in both; }
+@keyframes sda-in   { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes sda-item { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+@keyframes sda-out  { to { opacity: 0; transform: translateY(10px); } }
+@keyframes sda-tab-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .sda-card.is-in, .sda-card.is-in .sda-item, .sda-card.is-out, .sda-tab:not([hidden]), .sda-tab.is-out { animation: none; }
+  .sda-img img, .sda-all svg { transition: none; }
+  .sda-item:hover .sda-img img, .sda-all:hover svg { transform: none; }
+}
+
+/* Téléphone : pleine largeur en bas ; la bulle WhatsApp s'efface tant
+   que la carte est ouverte (elle la recouvrirait) */
+@media (max-width: 767px) {
+  .sda-card {
+    left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: auto; max-width: none; padding: 18px 18px 0;
+  }
+  .sda-lead { font-size: 17px; margin: 4px 0 14px; }
+  .sda-rail { margin: 0 -18px; padding: 2px 18px 14px; scroll-padding: 0 18px; gap: 10px; }
+  .sda-item { flex-basis: 108px; }
+  .sda-all { margin: 0 -18px; padding: 0 18px; }
+  .sda-tab { left: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  body.sd-atc-visible .sda-card { bottom: calc(var(--sd-atc-h, 72px) + 8px); }
+  body.sd-arrivage-open .sd-fab { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.2s, visibility 0s linear 0.2s; }
+}
