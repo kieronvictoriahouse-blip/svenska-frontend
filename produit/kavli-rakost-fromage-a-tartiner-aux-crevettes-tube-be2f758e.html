@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <!-- Google tag + consentement (source unique : js/sd-consent.js) -->
-<script src="/js/sd-consent.js?v=4"></script>
+<script src="/js/sd-consent.js?v=5"></script>
 <meta charset="UTF-8">
 <!-- Racine du site : cette page est aussi servie sous /produit/<slug> (pages
      pré-générées et rewrite de vercel.json) ; sans <base>, css/ et js/ se
@@ -26,7 +26,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json" id="ld-product">{"@context":"https://schema.org","@type":"Product","name":"Kavli Räkost – fromage à tartiner aux crevettes, tube","description":"Le Räkost est un mjukost, un fromage fondu à tartiner typiquement suédois, ici aux crevettes de l’Arctique et en tube. Kavli le prépare à Älvsjö, en Suède, à partir de fromages à pâte dure classiques sélectionnés, et comme tous ses fromages à tartiner, il est pasteurisé. Doux et crémeux, au bon goût de crevette, il se presse directement sur une tartine ou un knäckebröd au petit-déjeuner. Il sert aussi d’ingrédient en cuisine, pour parfumer une soupe, une quiche ou une sauce pour les pâtes. Poids net : 275 g.","image":"https://www.swedishcravings.fr/media/library/sc-0068-kavli-rakost-tub-1794431515786.jpg","sku":"SC-0068","category":"Fromages & tartinables","offers":{"@type":"Offer","price":"8.90","priceCurrency":"EUR","availability":"https://schema.org/InStock","url":"https://www.swedishcravings.fr/produit/kavli-rakost-fromage-a-tartiner-aux-crevettes-tube-be2f758e","itemCondition":"https://schema.org/NewCondition","seller":{"@type":"Organization","name":"Swedish Cravings"},"shippingDetails":{"@type":"OfferShippingDetails","shippingRate":{"@type":"MonetaryAmount","value":"4.90","currency":"EUR"},"shippingDestination":{"@type":"DefinedRegion","addressCountry":"FR"},"deliveryTime":{"@type":"ShippingDeliveryTime","handlingTime":{"@type":"QuantitativeValue","minValue":1,"maxValue":2,"unitCode":"DAY"},"transitTime":{"@type":"QuantitativeValue","minValue":2,"maxValue":4,"unitCode":"DAY"}}},"hasMerchantReturnPolicy":{"@type":"MerchantReturnPolicy","applicableCountry":"FR","returnPolicyCategory":"https://schema.org/MerchantReturnFiniteReturnWindow","merchantReturnDays":14,"returnMethod":"https://schema.org/ReturnByMail","returnFees":"https://schema.org/ReturnShippingFees"}},"brand":{"@type":"Brand","name":"Kavli"},"gtin":"7311440020897","countryOfOrigin":"SE","weight":{"@type":"QuantitativeValue","value":275,"unitCode":"GRM"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Accueil","item":"https://www.swedishcravings.fr/"},{"@type":"ListItem","position":2,"name":"Boutique","item":"https://www.swedishcravings.fr/boutique"},{"@type":"ListItem","position":3,"name":"Fromages & tartinables","item":"https://www.swedishcravings.fr/boutique?rayon=fromages-tartinables"},{"@type":"ListItem","position":4,"name":"Kavli Räkost – fromage à tartiner aux crevettes, tube","item":"https://www.swedishcravings.fr/produit/kavli-rakost-fromage-a-tartiner-aux-crevettes-tube-be2f758e"}]}</script>
-<link rel="stylesheet" href="css/style.css?v=25">
+<link rel="stylesheet" href="css/style.css?v=26">
 <script>const SD_API_URL = 'https://admin.swedishcravings.fr';</script>
 <script>(function(){try{var w=JSON.parse(localStorage.getItem('sd_wl_v1'));if(w&&w.id){var r=document.documentElement.style;if(w.color_primary){r.setProperty('--heather',w.color_primary);r.setProperty('--heather-mid',w.color_primary+'CC');}if(w.color_secondary){r.setProperty('--lingon',w.color_secondary);r.setProperty('--lingon-mid',w.color_secondary+'CC');}if(w.color_bg)r.setProperty('--cream',w.color_bg);if(w.color_text)r.setProperty('--midnight',w.color_text);if(w.font_display)r.setProperty('--font-display',"'"+w.font_display+"',Georgia,serif");if(w.font_body)r.setProperty('--font-body',"'"+w.font_body+"',Georgia,serif");if(w.font_ui)r.setProperty('--font-ui',"'"+w.font_ui+"',sans-serif");}}catch(e){}}());</script>
 <style>
@@ -267,7 +267,7 @@ span.var-btn.active { cursor:default; }
     </div>
     <div class="pdp-trust">
       <div class="trust-badge"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6l3 3 5-5"/></svg><span data-sv="Säker betalning" data-fr="Paiement sécurisé" data-en="Secure payment">Paiement sécurisé</span></div>
-      <div class="trust-badge"><svg width="17" height="13" viewBox="0 0 17 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="1" width="10" height="8" rx="1"/><path d="M11 4h3l2 3.5V11h-5V4z"/><circle cx="4" cy="11.5" r="1.2"/><circle cx="13" cy="11.5" r="1.2"/></svg><span id="trust-ship">Livraison offerte en point relais</span></div>
+      <div class="trust-badge" id="pdp-trust-shipping" hidden><svg width="17" height="13" viewBox="0 0 17 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="1" width="10" height="8" rx="1"/><path d="M11 4h3l2 3.5V11h-5V4z"/><circle cx="4" cy="11.5" r="1.2"/><circle cx="13" cy="11.5" r="1.2"/></svg><span id="trust-ship"></span></div>
       <div class="trust-badge"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 1L1 3v4.5C1 10.5 6 13 6 13s5-2.5 5-5.5V3L6 1z"/></svg><span id="trust-origin">Importé depuis la Suède</span></div>
     </div>
     <div class="accordion" id="accordion"><div class="acc-item"><h2 class="acc-h">Ingrédients</h2><div class="acc-content">FROMAGE à pâte dure (59 %), eau, CREVETTES de l’Arctique (10 %), sels de fonte (E339, E452), conservateurs (E202, E234). Peut contenir des traces de POISSON.<br>Contient : lait, crevettes (crustacés). Peut contenir : poisson</div></div></div>
@@ -298,8 +298,8 @@ span.var-btn.active { cursor:default; }
 </section>
 
 <div id="footer-root"></div>
-<script src="js/app.js?v=47"></script>
-<script src="/js/sd-produit.js?v=4"></script>
+<script src="js/app.js?v=48"></script>
+<script src="/js/sd-produit.js?v=5"></script>
 <script src="js/sd-api-client.js?v=18"></script>
 </body>
 </html>

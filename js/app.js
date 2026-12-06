@@ -197,6 +197,7 @@ function loadSekRate(){if(SD_SITE.currency!=='EUR')return;if(_sekRate>0){if(LANG
    paiement avec le panier effectivement envoyé dans cet onglet. */
 const SD_CART_REVISION_KEY = 'sd_cart_revision';
 const SD_CHECKOUT_RETURN_KEY = 'sd_checkout_return_v1';
+const SD_CHECKOUT_ATTEMPT_KEY = 'sd_conversion_checkout_v1';
 function sdNewCartRevision() {
   return window.crypto && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
@@ -205,6 +206,28 @@ function saveCart() {
   try {
     localStorage.setItem(SD_CART_REVISION_KEY, sdNewCartRevision());
     localStorage.setItem('sd_cart', JSON.stringify(cart));
+    if (!Object.values(cart).some(qty => qty > 0)) localStorage.removeItem(SD_CHECKOUT_ATTEMPT_KEY);
+  } catch (e) {}
+}
+function sdCheckoutAttempt(snapshot) {
+  if (!snapshot?.revision || typeof window.crypto?.randomUUID !== 'function') return null;
+  try {
+    const active = _sdLSGet(SD_CHECKOUT_ATTEMPT_KEY, null);
+    if (active?.cartId && active?.id && active.revision === snapshot.revision) return active;
+    const attempt = {
+      id: crypto.randomUUID(),
+      cartId: active?.cartId || crypto.randomUUID(),
+      revision: snapshot.revision,
+    };
+    localStorage.setItem(SD_CHECKOUT_ATTEMPT_KEY, JSON.stringify(attempt));
+    return attempt;
+  } catch (e) { return null; }
+}
+function sdCloseCheckoutAttempt(attempt) {
+  try {
+    const active = _sdLSGet(SD_CHECKOUT_ATTEMPT_KEY, null);
+    if (active?.id !== attempt.id) return;
+    localStorage.setItem(SD_CHECKOUT_ATTEMPT_KEY, JSON.stringify({ cartId: active.cartId }));
   } catch (e) {}
 }
 function sdCheckoutCartSnapshot() {
@@ -245,6 +268,7 @@ function sdClearPaidCheckoutCart(orderId) {
     localStorage.removeItem('sd_cart');
     localStorage.removeItem('sd_cart_products');
     localStorage.removeItem('sd_cart_sid');
+    localStorage.removeItem(SD_CHECKOUT_ATTEMPT_KEY);
     if (snapshot.referral === localStorage.getItem('sd_parrain')) localStorage.removeItem('sd_parrain');
     if (snapshot.state === sessionStorage.getItem('sd_checkout_state_v1')) sessionStorage.removeItem('sd_checkout_state_v1');
     if (snapshot.recovery === sessionStorage.getItem('sd_reprise')) sessionStorage.removeItem('sd_reprise');
@@ -537,7 +561,9 @@ const SDDevis = (function () {
         signal: controller?.signal,
       });
       const response = await res.json();
-      if (res.ok && Array.isArray(response.options)) return { response };
+      if (res.ok && Array.isArray(response.options) && response.currency === String(SD_SITE.currency || 'EUR').toUpperCase()) {
+        return { response };
+      }
       return { fault: response };
     };
     let timer;
@@ -647,8 +673,12 @@ function renderCartDrawer(){
   list.innerHTML = `<ul class="cart-rows">${rows}</ul>`;
   const text = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
   text('cart-total-price', option ? SDDevis.amount(option.subtotalMinor) : fmtPrice(total));
+  const discountRow = document.getElementById('cart-discount-row');
+  if (discountRow) discountRow.hidden = !(option?.discountMinor > 0);
+  text('cart-discount-price', option?.discountMinor > 0 ? '−' + SDDevis.amount(option.discountMinor) : '');
   text('cart-ship-price', option ? SDDevis.amount(option.shippingMinor) : '—');
   text('cart-grand-total', option ? SDDevis.amount(option.totalMinor) : '—');
+  text('cart-grand-label', option?.status === 'estimate' ? _sdT('Total estimé', 'Estimated total', 'Beräknat totalpris') : _sdT('Total', 'Total', 'Totalt'));
   text('cart-ship-note', option ? SDDevis.method(option) : SDDevis.status(quote));
 }
 
@@ -813,8 +843,9 @@ function renderHeader(activePage=''){
   +`<p class="drawer-note" id="drawer-note" role="status" aria-live="polite"></p><p class="sr-only" id="drawer-live" aria-live="polite"></p>`
   +`<div class="drawer-items" id="drawer-items-list"></div>`
   +`<div class="drawer-foot" id="drawer-footer" hidden><div class="cart-subtotal-row"><span${_sdTx('Delsumma','Sous-total','Subtotal')}</span><span id="cart-total-price">${fmtPrice(0)}</span></div>`
+  +`<div class="cart-subtotal-row" id="cart-discount-row" hidden><span${_sdTx('Rabatt','Remise','Discount')}</span><span id="cart-discount-price"></span></div>`
   +`<div class="cart-subtotal-row cart-ship-row"><span${_sdTx('Frakt','Livraison','Shipping')}</span><span id="cart-ship-price"></span></div>`
-  +`<div class="cart-subtotal-row cart-grand-row"><span>Total</span><span id="cart-grand-total"></span></div><p class="cart-free-ship" id="cart-ship-note"></p>`
+  +`<div class="cart-subtotal-row cart-grand-row"><span id="cart-grand-label">Total</span><span id="cart-grand-total"></span></div><p class="cart-free-ship" id="cart-ship-note"></p>`
   +`<button type="button" class="btn-checkout" onclick="openSnipcartCheckout()"${_sdTx('Till kassan','Commander','Checkout')}</button>`
   +`<button type="button" class="btn-keep-shopping" onclick="closeCart()"${_sdTx('Fortsätt handla','Continuer mes achats','Continue shopping')}</button></div></div>`
   +`<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>`;

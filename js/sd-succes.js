@@ -109,13 +109,123 @@ function _scRender() {
     + '<div class="sc-row"><span>' + _t(pickup ? T_SUCCESS.pickup : T_SUCCESS.shipping) + '</span><span>' + (shipping > 0 ? _eur(shipping) : _t(pickup ? T_SUCCESS.freePickup : T_SUCCESS.free)) + '</span></div>'
     + '<div class="sc-row grand"><span>' + _t(T_SUCCESS.total) + '</span><span>' + _eur(total) + '</span></div>'
     + '</div></div></div>';
+  if (confirmed) _scOfferReorder(recap, o);
 }
 function onLangChange() { _scRender(); }
+
+function _scOfferReorder(recap, order) {
+  if (SD_SITE.conversionReorder !== true || typeof SDDevis === 'undefined'
+      || history.state?.orderView?.id !== order.id
+      || !Array.isArray(order.reorder_lines)) return;
+  const requested = order.reorder_lines.filter(line => line && typeof line.product_id === 'string'
+    && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(line.product_id)
+    && Number.isInteger(line.quantity) && line.quantity > 0 && line.quantity <= 999
+    && (line.variant == null || (typeof line.variant === 'string' && line.variant.length <= 255)));
+  if (!requested.length) return;
+
+  const panel = document.createElement('section');
+  panel.className = 'sc-sec';
+  panel.innerHTML = '<button type="button" class="btn-outline-dark" id="sc-reorder-review"></button>'
+    + '<p id="sc-reorder-status" role="status"></p>'
+    + '<button type="button" class="btn-outline-dark" id="sc-reorder-confirm" disabled></button> '
+    + '<a href="/panier.html" id="sc-reorder-cart"></a>';
+  recap.querySelector('.sc-card')?.appendChild(panel);
+  const review = panel.querySelector('#sc-reorder-review');
+  const confirm = panel.querySelector('#sc-reorder-confirm');
+  const status = panel.querySelector('#sc-reorder-status');
+  const current = panel.querySelector('#sc-reorder-cart');
+  review.textContent = _sdT('Racheter ces articles', 'Buy these items again', 'Köp de här varorna igen');
+  confirm.textContent = _sdT('Ajouter les articles et voir le devis', 'Add items and review the quote', 'Lägg till varorna och visa priset');
+  current.textContent = _sdT('Consulter mon panier', 'Review my current cart', 'Visa min varukorg');
+  confirm.style.display = 'none';
+  current.style.display = 'none';
+
+  const readCart = function () {
+    try { cart = localStorage.getItem('sd_cart') === null ? {} : _sdLSGet('sd_cart', cart); } catch (e) {}
+    return JSON.stringify(cart);
+  };
+  review.addEventListener('click', () => {
+    const snapshot = readCart();
+    let rows = sdLignesPanier().map(({ key, item }) => ({ key, item, initial: item.quantity }));
+    current.style.display = rows.length ? '' : 'none';
+    for (const { product_id, quantity, variant } of requested) {
+      const row = rows.find(entry => entry.item.id === product_id
+        && (entry.item.variant || '') === (variant || ''));
+      if (row) row.item.quantity += quantity;
+      else rows.push({
+        key: variant ? product_id + '_' + variant : product_id,
+        item: { id: product_id, quantity, ...(variant ? { variant } : {}) },
+        initial: 0,
+      });
+    }
+    let partial = false;
+    confirm.disabled = review.disabled = true;
+    confirm.style.display = 'none';
+    status.textContent = _sdT('Vérification des articles et du devis…', 'Checking items and the quote…', 'Kontrollerar varor och pris…');
+
+    const update = function () {
+      if (!panel.isConnected) return;
+      if (readCart() !== snapshot) {
+        review.disabled = false;
+        confirm.disabled = true;
+        status.textContent = _sdT('Votre panier a changé. Vérifiez le nouveau devis.', 'Your cart changed. Check the new quote.', 'Din varukorg har ändrats. Kontrollera det nya priset.');
+        return;
+      }
+      const state = SDDevis.watch('reorder', {
+        items: rows.map(row => row.item), country: SD_SITE.defaultCountry,
+      }, update);
+      if (state?.status === 'loading') return;
+      const fault = state?.fault;
+      if (!partial && fault?.code === 'OUT_OF_STOCK' && Array.isArray(fault.ajustements)) {
+        const limits = new Map(fault.ajustements.filter(Boolean).map(({ index, max }) => [index, max]));
+        const available = rows.map((row, index) => {
+          const max = limits.get(index);
+          if (!Number.isInteger(max) || max < 0) return row;
+          return { ...row, item: { ...row.item, quantity: Math.min(max, row.item.quantity) } };
+        });
+        if (available.every(row => row.item.quantity >= row.initial)
+            && available.some(row => row.item.quantity > row.initial)
+            && available.some((row, index) => row.item.quantity < rows[index].item.quantity)) {
+          partial = true;
+          rows = available.filter(row => row.item.quantity > 0);
+          update();
+          return;
+        }
+      }
+      review.disabled = false;
+      const option = SDDevis.select(state, 'mondial_relay');
+      if (!option) {
+        status.textContent = _sdT('Le réachat est indisponible pour ces articles.', 'These items are unavailable to buy again.', 'De här varorna går inte att köpa igen just nu.');
+        return;
+      }
+      const count = rows.reduce((total, row) => total + row.item.quantity - row.initial, 0);
+      status.textContent = (partial ? _sdT('Disponibilité partielle. ', 'Partial availability. ', 'Delvis tillgängligt. ') : '')
+        + count + _sdT(' article(s) à ajouter. ', ' item(s) to add. ', ' vara/or att lägga till. ')
+        + _sdT('Total estimé du panier', 'Estimated cart total', 'Beräknat totalpris')
+        + ' · ' + SDDevis.method(option) + ' · ' + SDDevis.amount(option.totalMinor);
+      confirm.style.display = '';
+      confirm.disabled = false;
+      confirm.onclick = () => {
+        if (readCart() !== snapshot) { update(); return; }
+        for (const row of rows) {
+          if (row.item.quantity > row.initial) cart[row.key] = row.item.quantity;
+        }
+        confirm.disabled = true;
+        saveCart();
+        updateCartBadge();
+        location.assign('/panier.html');
+      };
+    };
+    update();
+  });
+}
 
 initPage('');
 
 (async function () {
-  var orderId = new URLSearchParams(location.search).get('order_id');
+  var view = history.state && history.state.orderView;
+  var orderId = view ? view.id : new URLSearchParams(location.search).get('order_id');
+  var options = view ? { headers: { Authorization: 'Bearer ' + view.token }, credentials: 'omit' } : undefined;
   if (!orderId) { _scState = 'error'; _scRender(); return; }
   _scState = 'loading'; _scRender();
 
@@ -126,7 +236,7 @@ initPage('');
     try {
       /* Repli sur fetch si un ancien app.js est encore en cache : sinon l'erreur,
          avalée par le catch, tuerait le récapitulatif et la conversion « achat ». */
-      var res = await (window.sdFetch || fetch)(((window.SD_SITE && SD_SITE.api) || SD_API_URL) + '/api/orders/' + encodeURIComponent(orderId) + '/public');
+      var res = await (window.sdFetch || fetch)(((window.SD_SITE && SD_SITE.api) || SD_API_URL) + '/api/orders/' + encodeURIComponent(orderId) + '/public', options);
       if (res.ok) {
         var d = await res.json();
         if (d.order && d.order.id === orderId) {

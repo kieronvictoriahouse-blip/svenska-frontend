@@ -12,13 +12,13 @@ const ORDER_ID = 'e2010000-0000-4000-8000-000000000001';
 const RECEIPT_ROUTE = '/api/orders/' + ORDER_ID + '/public';
 const RELAY_ROUTE = '/api/logspher/relay-points';
 
-async function openRecette(t, overrides) {
+async function openRecette(t, overrides, siteConfig) {
   const fixture = await startFixtureServer(overrides);
   t.after(() => fixture.close());
   const browser = process.env.SC_RECETTE_BROWSER === 'webkit'
     ? await webkit.launch() : await chromium.launch(chromiumOptions());
   t.after(() => browser.close());
-  const context = await isolatedContext(browser, fixture.origin, { viewport: { width: 390, height: 844 } });
+  const context = await isolatedContext(browser, fixture.origin, { viewport: { width: 390, height: 844 }, siteConfig });
   const errors = [];
   context.on('page', page => page.on('pageerror', err => errors.push(err.message)));
   const page = await context.newPage();
@@ -120,6 +120,7 @@ test('la confirmation rattachée vide seulement la révision payée et ne réuti
   assert.equal(await countInCart(page), undefined);
   assert.equal(checkout.newsletter_optin, false);
   assert.equal(checkout.customer_email, 'second@example.invalid');
+  assert.equal(checkout.checkout_attempt, undefined);
   assert.deepEqual(await page.evaluate(() => ({
     preference: localStorage.getItem('test_other_preference'),
     form: sessionStorage.getItem('sd_checkout_state_v1'),
@@ -134,6 +135,56 @@ test('un ancien retour sans attestation conserve le panier même pour une comman
   await startCart(page, fixture.origin);
   await page.goto(fixture.origin + '/success.html?order_id=' + ORDER_ID);
   await page.waitForFunction(() => window._scState === 'ok');
+  assert.equal(await countInCart(page), 1);
+  assert.deepEqual(errors, []);
+});
+
+test('PR04 : le jeton du récapitulatif quitte l’URL et reste utilisable au rechargement', async t => {
+  const requests = [];
+  const token = '2143987200.' + 'x'.repeat(43);
+  const { fixture, page, errors } = await openRecette(t, new Map([
+    ['GET ' + RECEIPT_ROUTE, (req, res) => {
+      requests.push({ authorization: req.headers.authorization, url: req.url });
+      json(res, receipt('paid'));
+    }],
+  ]));
+  const cleanUrl = fixture.origin + '/success.html';
+  await page.goto(cleanUrl + '#order_id=' + ORDER_ID + '&order_view=' + token);
+  await page.waitForFunction(() => window._scState === 'ok');
+  assert.equal(page.url(), cleanUrl);
+  await page.reload();
+  await page.waitForFunction(() => window._scState === 'ok');
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every(req => req.authorization === 'Bearer ' + token && !req.url.includes(token)));
+  assert.deepEqual(errors, []);
+});
+
+test('PR04 : réessayer après une réponse perdue conserve la tentative et le panier', async t => {
+  const attempts = [];
+  const { fixture, page, errors } = await openRecette(t, new Map([
+    ['POST /api/checkout', async (req, res) => {
+      const { checkout_attempt } = await bodyOf(req);
+      attempts.push(checkout_attempt);
+      res.writeHead(503, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        code: attempts.length === 1 ? 'SERVER_ERROR' : 'CHECKOUT_RECONCILIATION_REQUIRED',
+      }));
+    }],
+  ]), { conversionCheckoutAttempts: true });
+  await startCart(page, fixture.origin);
+  await page.getByRole('button', { name: /Click & Collect/i }).click();
+  await page.locator('#checkout-email-input').fill('client-recette@example.invalid');
+  const pay = page.locator('#cart-page-root .btn-pay');
+  await pay.click();
+  await page.getByText('Le paiement n’a pas pu démarrer.', { exact: false }).waitFor();
+  await page.reload();
+  await pay.click();
+  await page.getByText('Un paiement a déjà été ouvert pour ce panier.', { exact: false }).waitFor();
+  assert.equal(attempts.length, 2);
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+  assert.match(attempts[0].cartId, uuid);
+  assert.match(attempts[0].id, uuid);
+  assert.match(attempts[0].revision, uuid);
+  assert.deepEqual(attempts[1], attempts[0]);
   assert.equal(await countInCart(page), 1);
   assert.deepEqual(errors, []);
 });

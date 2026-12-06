@@ -99,6 +99,8 @@ test('un devis indisponible affiche un état neutre et rend le paiement impossib
       else json(res, { code: 'QUOTE_UNAVAILABLE' }, 503);
     }],
   ]));
+  assert.equal(await page.locator('#pdp-trust-shipping').isHidden(), true);
+  assert.doesNotMatch(await (await fetch(fixture.origin + '/produit/' + product.slug)).text(), /id="trust-ship">Livraison offerte/);
   await page.locator('#btn-add-pdp').click();
   await page.goto(fixture.origin + '/panier.html');
   const retry = page.getByRole('button', { name: 'Recalculer le devis' });
@@ -110,6 +112,18 @@ test('un devis indisponible affiche un état neutre et rend le paiement impossib
   await retry.click();
   await page.locator('.cart-page-summary .total').getByText(/17,10/).waitFor();
   assert.equal(await page.locator('.cart-page-summary .btn-pay').isDisabled(), false);
+  assert.deepEqual(errors, []);
+});
+
+test('un montant en devise différente du site ne peut pas être accepté', async t => {
+  const { fixture, page, errors } = await setup(t, new Map([
+    [QUOTE, async (req, res) => json(res, { ...fixtureQuote(await readJson(req)), currency: 'SEK' })],
+  ]));
+  await page.locator('#btn-add-pdp').click();
+  await page.goto(fixture.origin + '/panier.html');
+  await page.getByRole('button', { name: 'Recalculer le devis' }).waitFor();
+  assert.equal(await page.locator('.cart-page-summary .btn-pay').isDisabled(), true);
+  assert.equal(fixture.apiRequests.includes('POST /api/checkout'), false);
   assert.deepEqual(errors, []);
 });
 
@@ -147,5 +161,29 @@ test('la réponse de stock du devis recale les quantités avant toute demande St
   await page.locator('#sd-recalage').getByText(/ramenée à 1/).waitFor();
   await page.locator('.cart-page-summary .total').getByText(/17,10/).waitFor();
   assert.equal(fixture.apiRequests.includes('POST /api/checkout'), false);
+  assert.deepEqual(errors, []);
+});
+
+test('le tiroir et le mini-panier détaillent la remise et la barre mobile affiche le total livré estimé', async t => {
+  const { fixture, page, errors } = await setup(t, new Map([
+    [QUOTE, async (req, res) => {
+      const body = await readJson(req);
+      const quote = fixtureQuote(body);
+      for (const option of quote.options) {
+        option.discountMinor = 245;
+        option.totalMinor -= 245;
+      }
+      json(res, quote);
+    }],
+  ]));
+  await page.locator('#btn-add-pdp').click();
+  await page.locator('#cart-discount-row').getByText(/−2,45/).waitFor();
+  await page.locator('#cart-grand-total').getByText(/14,65/).waitFor();
+  assert.equal(await page.locator('#cart-grand-label').textContent(), 'Total estimé');
+  await page.goto(fixture.origin + '/boutique');
+  await page.locator('#c3-cart .c3-discount').getByText(/−2,45/).waitFor();
+  await page.locator('#c3-cart .c3-total').getByText(/14,65/).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.c3-mobar-total').getByText(/14,65/).waitFor();
   assert.deepEqual(errors, []);
 });

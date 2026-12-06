@@ -388,7 +388,8 @@ function checkoutDevisContext(body) {
 }
 
 function checkoutDevisPayload(option, currency) {
-  if (!option || typeof option.mode !== 'string' || typeof option.pays !== 'string' || !currency) return null;
+  if (!option || typeof option.mode !== 'string' || typeof option.pays !== 'string' ||
+      currency !== String(SD_SITE.currency || 'EUR').toUpperCase()) return null;
   const {
     mode, pays, subtotalMinor, discountMinor, portBaseMinor,
     supplementFraisMinor, shippingMinor, totalMinor,
@@ -1133,6 +1134,12 @@ async function doCheckout() {
 
   // Proceed to Stripe checkout — Stripe collecte email/nom/téléphone/adresse
   const checkoutCart = typeof sdCheckoutCartSnapshot === 'function' ? sdCheckoutCartSnapshot() : null;
+  const suitTentative = SD_SITE.conversionCheckoutAttempts === true;
+  const attempt = suitTentative ? sdCheckoutAttempt(checkoutCart) : null;
+  if (suitTentative && !attempt) {
+    _showPayError(_sdT('Le panier doit être chargé à nouveau pour ouvrir le paiement.', 'Reload the cart to open payment.', 'Ladda kundvagnen igen för att öppna betalningen.'));
+    return;
+  }
   _setPayBusy(true);
   try {
     const res = await sdFetch(BASE + '/api/checkout', {
@@ -1151,6 +1158,7 @@ async function doCheckout() {
         promo_code: window._appliedPromo?.code || null,
         // Les montants affichés doivent correspondre au nouveau calcul avant Stripe.
         devis_accepte: quote.payload,
+        ...(attempt ? { checkout_attempt: attempt } : {}),
         customer_note: (window._orderNote || '').trim() || null,
         ...(window._deliveryMode === 'mondial_relay' && window._selectedRelay ? {
           relay_point_id: window._selectedRelay.id,
@@ -1171,7 +1179,7 @@ async function doCheckout() {
       return;                              // le bouton reste « … » jusqu'au départ
     }
     _setPayBusy(false);
-    if (data.code === 'QUOTE_CHANGED' && data.devis) {
+    if (data.code === 'QUOTE_CHANGED' && checkoutDevisPayload(data.devis, data.devis?.currency)) {
       confirmedQuote = { context, payload: data.devis, lines: Array.isArray(data.lines) ? data.lines : null };
       renderCartPageFull();
       document.querySelector('.cart-page-summary .total')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1203,6 +1211,11 @@ async function doCheckout() {
       clearRefusedPromo(data.reason, data.min_order);
       renderCartPageFull();
       document.getElementById('promo-input')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    } else if (attempt && data.code === 'CHECKOUT_ATTEMPT_CLOSED') {
+      sdCloseCheckoutAttempt(attempt);
+      _showPayError(_sdT('La session précédente est terminée. Vérifiez le panier avant de réessayer.', 'The previous session has ended. Review your cart before trying again.', 'Den förra sessionen har avslutats. Kontrollera kundvagnen innan du försöker igen.'));
+    } else if (attempt && /^CHECKOUT_(ACTIVE|ATTEMPT_CHANGED|ALREADY_PAID|RECONCILIATION_REQUIRED)$/.test(data.code || '')) {
+      _showPayError(_sdT('Un paiement a déjà été ouvert pour ce panier. Vérifiez son statut avant de réessayer.', 'A payment has already started for this cart. Check its status before trying again.', 'En betalning har redan påbörjats för den här kundvagnen. Kontrollera statusen innan du försöker igen.'));
     } else if (data.code === 'RELAY_POINT_REQUIRED') {
       window._relayErr = true;
       window._selectedRelay = null;

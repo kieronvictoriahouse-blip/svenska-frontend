@@ -21,3 +21,7 @@ Exécuter `npm --prefix tests/recette test` après installation des dépendances
 ## Repli
 
 Déployer ensemble la vitrine et l’API du devis lors d’une mise en service autorisée. En cas d’indisponibilité du devis, garder l’achat en attente du rétablissement de l’API et conserver les paniers. En cas d’écart Stripe, suspendre les nouvelles sessions concernées et vérifier les sessions déjà ouvertes. Le repli coordonné conserve PR01 et rétablit une confirmation serveur du devis avant Stripe. Il exclut les anciennes suggestions incohérentes et maintient le rapprochement des sessions valides.
+
+## Suivi de lisibilité
+
+Le tiroir et le mini-panier détaillent la remise du devis. Leur total est identifié comme une estimation quand le serveur le signale. La barre du mini-panier mobile affiche ce total livré, ou un tiret pendant le calcul. La fiche laisse son repère de franco masqué tant que le devis ne fournit pas de seuil applicable. La recette vérifie ces quatre affichages ainsi que l’absence de promesse de franco dans le HTML initial.

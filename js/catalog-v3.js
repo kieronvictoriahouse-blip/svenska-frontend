@@ -137,6 +137,7 @@
     shipLine: { fr: 'Livraison (France)', en: 'Shipping (France)', sv: 'Frakt (Frankrike)' },
     shipFree: { fr: 'Offerte', en: 'Free', sv: 'Gratis' },
     grandTotal: { fr: 'Total', en: 'Total', sv: 'Totalt' },
+    estimatedTotal: { fr: 'Total estimé', en: 'Estimated total', sv: 'Beräknat totalpris' },
     shipEu: { fr: 'Europe : {C}, offerte dès {T}', en: 'Europe: {C}, free from {T}', sv: 'Europa: {C}, fri frakt från {T}' },
     staticNav: { fr: 'Tous nos produits', en: 'All our products', sv: 'Alla våra produkter' }
   };
@@ -697,9 +698,14 @@
     var subtotal = option ? SDDevis.amount(option.subtotalMinor) : price(d.total);
     var delivery = option ? SDDevis.amount(option.shippingMinor) : '—';
     var grand = option ? SDDevis.amount(option.totalMinor) : '—';
+    var discount = option?.discountMinor > 0
+      ? '<div class="c3-trow c3-discount"><span class="c3-tl">' + esc(_sdT('Remise', 'Discount', 'Rabatt')) + '</span><span class="c3-tv">−' + esc(SDDevis.amount(option.discountMinor)) + '</span></div>'
+      : '';
+    var totalLabel = tr(option?.status === 'estimate' ? T.estimatedTotal : T.grandTotal);
     return '<div class="c3-trow"><span class="c3-tl">' + esc(tr(T.subtotal)) + '</span><span class="c3-tv">' + esc(subtotal) + '</span></div>' +
+      discount +
       '<div class="c3-trow"><span class="c3-tl">' + esc(_sdT('Livraison', 'Shipping', 'Frakt')) + '</span><span class="c3-tv">' + esc(delivery) + '</span></div>' +
-      '<div class="c3-subtotal"><span>' + esc(tr(T.grandTotal)) + '</span><span class="c3-total">' + esc(grand) + '</span></div>';
+      '<div class="c3-subtotal"><span>' + esc(totalLabel) + '</span><span class="c3-total">' + esc(grand) + '</span></div>';
   }
   function orderHTML(d) {
     return d.empty
@@ -733,12 +739,13 @@
 
   function mobarBarHTML(d) {
     var label = _flash || (d.empty ? tr(T.basketEmpty) : tr(T.myBasket) + ' · ' + countLabel(d.count));
+    var total = d.empty ? price(0) : SDDevis.amount(d.option?.totalMinor);
     return '<div class="c3-mobar-bar" aria-hidden="true"><div class="c3-mobar-fill" style="width:' + pctOf(d) + '%"></div></div>' +
       '<div class="c3-mobar-pad">' +
       '<p class="c3-mobar-msg">' + esc(shipMsg(d)) + '</p>' +
-      '<button type="button" class="c3-mobar-btn" data-role="sheet-toggle" aria-expanded="' + state.sheet + '" aria-controls="c3-sheet" aria-label="' + esc((state.sheet ? tr(T.closeCart) : tr(T.openCart)) + ' · ' + (d.empty ? tr(T.basketEmpty) : countLabel(d.count) + ' · ' + price(d.total))) + '">' +
+      '<button type="button" class="c3-mobar-btn" data-role="sheet-toggle" aria-expanded="' + state.sheet + '" aria-controls="c3-sheet" aria-label="' + esc((state.sheet ? tr(T.closeCart) : tr(T.openCart)) + ' · ' + (d.empty ? tr(T.basketEmpty) : countLabel(d.count) + ' · ' + total)) + '">' +
       '<span class="c3-mobar-label">' + esc(label) + '</span>' +
-      '<span class="c3-mobar-right"><span class="c3-mobar-total">' + esc(price(d.total)) + '</span><span class="c3-mobar-chev" aria-hidden="true">' + (state.sheet ? '▾' : '▴') + '</span></span>' +
+      '<span class="c3-mobar-right"><span class="c3-mobar-total">' + esc(total) + '</span><span class="c3-mobar-chev" aria-hidden="true">' + (state.sheet ? '▾' : '▴') + '</span></span>' +
       '</button></div>';
   }
 

@@ -411,6 +411,7 @@ function renderPdpDevis() {
   const product = pdpProduct;
   const ship = document.getElementById('pdp-ship');
   const trust = document.getElementById('trust-ship');
+  const trustShipping = document.getElementById('pdp-trust-shipping');
   if (!product || !ship) return;
   const stickyBar = document.getElementById('sticky-atc');
   let stickyQuote = document.getElementById('sticky-atc-devis');
@@ -421,6 +422,7 @@ function renderPdpDevis() {
   }
   if (stickyQuote) stickyQuote.hidden = true;
   const direct = showPdpDirectPurchase();
+  if (trustShipping) trustShipping.hidden = true;
   if (trust) trust.textContent = '';
   if (sdIsOut(product)) {
     ship.textContent = '';
@@ -455,6 +457,7 @@ function renderPdpDevis() {
   if (trust && option.seuilFrancoMinor > 0 && option.mode !== 'pickup') {
     trust.textContent = _T('Port de base offert dès ', 'Free standard shipping from ', 'Fri grundfrakt från ')
       + SDDevis.amount(option.seuilFrancoMinor);
+    if (trustShipping) trustShipping.hidden = false;
   }
 }
 

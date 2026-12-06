@@ -271,6 +271,7 @@ header {
 .cart-empty-msg { text-align:center; padding:60px 20px; font-family:var(--font-body); font-size:17px; font-style:italic; color:var(--dust); }
 .drawer-foot { padding:20px 28px calc(20px + env(safe-area-inset-bottom, 0px)); background:var(--cream); border-top:1px solid var(--linen); }
 .cart-subtotal-row { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
+#cart-discount-row[hidden], #pdp-trust-shipping[hidden] { display:none; }
 .cart-subtotal-row span:first-child { font-family:var(--font-ui); font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--dust); }
 .cart-subtotal-row span:last-child  { font-family:var(--font-display); font-size:26px; font-weight:600; color:var(--midnight); }
 .cart-free-ship { font-family:var(--font-body); font-size:14px; font-style:italic; color:var(--dust); margin-bottom:16px; }
