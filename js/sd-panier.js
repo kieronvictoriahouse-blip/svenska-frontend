@@ -24,8 +24,10 @@ const _CK_KEY = 'sd_checkout_state_v1';
 const _ckSaved = (function () { try { return JSON.parse(sessionStorage.getItem(_CK_KEY) || 'null') || {}; } catch (e) { return {}; } })();
 function _saveCheckoutState() {
   try {
+    const relais = window._selectedRelay ? { ...window._selectedRelay } : null;
+    if (relais) delete relais.preuve_conversion;
     sessionStorage.setItem(_CK_KEY, JSON.stringify({
-      mode: window._deliveryMode, relay: window._selectedRelay, country: window._relayCountry,
+      mode: window._deliveryMode, relay: relais, country: window._relayCountry,
       cp: window._relaySearchCp, carrier: window._relayCarrierName,
       promo: (window._appliedPromo && window._appliedPromo.code) || window._promoInput || '',
       note: window._orderNote || '',
@@ -69,6 +71,7 @@ function setRelayCountry(country) {
 
 function setDeliveryMode(mode) {
   window._deliveryMode = mode;
+  if (mode !== 'domicile_frais') destinationOffresFrais = null;
   if (mode !== 'mondial_relay') {
     cancelRelayRequest();
     _relayResultKey = null;
@@ -390,26 +393,65 @@ function checkoutDevisContext(body) {
   return JSON.stringify([body, window._custEmail || '', window._selectedRelay?.id, window._reprise]);
 }
 
+let destinationOffresFrais = null;
+const saisieOffresFrais = { codePostal: '', ville: '' };
+
+function destinationSuggestion(mode) {
+  if (mode === 'domicile_frais') return destinationOffresFrais;
+  const relais = window._selectedRelay;
+  return mode === 'mondial_relay' && relais?.preuve_conversion && relais.carrier_uuid
+    ? { preuveRelais: relais.preuve_conversion, pointId: String(relais.id), transporteur: relais.carrier_uuid } : null;
+}
+
+function modifierDestinationOffresFrais(champ, champInput) {
+  saisieOffresFrais[champ] = champInput.value;
+  destinationOffresFrais = null;
+  demandeOffresPanier?.controller.abort();
+  demandeOffresPanier = null;
+  const offres = document.getElementById('sd-cart-offers');
+  if (offres) { offres.replaceChildren(); offres.hidden = true; }
+  const statut = document.getElementById('sd-offres-frais-statut');
+  if (statut) statut.textContent = '';
+}
+
+function verifierOffresFrais() {
+  const codePostal = saisieOffresFrais.codePostal.trim();
+  const ville = saisieOffresFrais.ville.trim();
+  const statut = document.getElementById('sd-offres-frais-statut');
+  if (!/^\d{5}$/.test(codePostal) || !ville || ville.length > 60) {
+    if (statut) statut.textContent = _sdT('Vérifiez le code postal et la ville.', 'Check the postal code and city.', 'Kontrollera postnumret och orten.');
+    return;
+  }
+  destinationOffresFrais = { codePostal, ville };
+  renderCartPageFull();
+}
+
+
 function offresPanier(devis, quote) {
   const root = document.getElementById('sd-cart-offers');
   const pilote = document.getElementById('sd-cart-pilot');
   const moteur = window.SDRecommandations;
   const paramsPilote = SD_SITE.conversionPilotFixture;
-  const permitted = moteur && SD_SITE.conversionOffers === true && quote?.quote_id && quote?.selected?.status === 'firm';
-  const piloteActif = permitted && Boolean(paramsPilote?.jeton && paramsPilote?.preuve) &&
+  const livraison = SD_SITE.conversionShippingOffers === true ? destinationSuggestion(devis?.delivery_mode) : null;
+  const permitted = moteur && SD_SITE.conversionOffers === true && quote?.quote_id && quote?.selected &&
+    (quote.selected.status === 'firm' || Boolean(livraison));
+  const piloteActif = permitted && quote.selected.mode === 'pickup' && quote.selected.status === 'firm' && Boolean(paramsPilote?.jeton && paramsPilote?.preuve) &&
     ['localhost', '127.0.0.1'].includes(location.hostname);
   if (pilote) pilote.hidden = !piloteActif;
-  const key = permitted ? quote.quote_id + ':' + JSON.stringify(devis) : null;
-  if (!root || demandeOffresPanier?.key === key) return;
-  demandeOffresPanier?.controller.abort();
-  root.replaceChildren();
-  root.hidden = true;
-  demandeOffresPanier = null;
+  const key = permitted ? quote.quote_id + ':' + JSON.stringify([devis, livraison]) : null;
+  if (!root) return;
+  const renouveler = !demandeOffresPanier || demandeOffresPanier.key !== key;
+  if (renouveler) {
+    demandeOffresPanier?.controller.abort();
+    demandeOffresPanier = key ? { key, controller: new AbortController() } : null;
+    root.replaceChildren();
+    root.hidden = true;
+  }
   if (!key) return;
-  const demand = { key, controller: new AbortController() };
-  demandeOffresPanier = demand;
+  const demand = demandeOffresPanier;
+  demand.root = root;
   const estCourant = () => demandeOffresPanier === demand;
-  const options = { api: SD_SITE.api, boutique: SD_SITE.id, devis, quoteId: quote.quote_id,
+  const options = { api: SD_SITE.api, boutique: SD_SITE.id, devis, livraison, quoteId: quote.quote_id,
     signal: demand.controller.signal, estCourant };
 
   if (piloteActif && pilote) {
@@ -452,8 +494,18 @@ function offresPanier(devis, quote) {
     };
   }
 
-  void moteur.charger(options).then(offres => {
-    if (!estCourant()) return;
+  if (!renouveler) {
+    demand.rendre?.();
+    return;
+  }
+
+  demand.rendre = () => {
+    if (!estCourant() || !demand.offres) return;
+    const offres = demand.offres;
+    const statut = document.getElementById('sd-offres-frais-statut');
+    if (statut && livraison && devis.delivery_mode === 'domicile_frais' && !offres.length) {
+      statut.textContent = _sdT('Aucune suggestion pour cette destination.', 'No suggestions for this destination.', 'Inga förslag för denna destination.');
+    }
     const labels = lignes => lignes.map(ligne => {
       const produit = _sdFindProd(ligne.id);
       const name = produit?.name?.[LANG] || produit?.name?.fr;
@@ -465,15 +517,21 @@ function offresPanier(devis, quote) {
       return retrait.length ? _sdT('Remplacer ', 'Replace ', 'Ersätt ') + retrait.join(', ')
         + _sdT(' par ', ' with ', ' med ') + ajout.join(', ') : _sdT('Ajouter ', 'Add ', 'Lägg till ') + ajout.join(', ');
     };
-    moteur.afficher(root, offres, {
-      titre, estCourant, formaterPrix: SDDevis.amount,
+    moteur.afficher(demand.root, offres, {
+      titre, estCourant,
+      formaterPrix: (montant, devise, offre) => (offre.indicatif
+        ? _sdT('Total estimé · ', 'Estimated total · ', 'Beräknad totalsumma · ') : '') + SDDevis.amount(montant, devise),
       action: _sdT('Vérifier cette option', 'Check this option', 'Kontrollera detta alternativ'),
-      choisir: offre => appliquerOffrePanier(offre, devis, estCourant),
+      choisir: offre => appliquerOffrePanier(offre, devis, estCourant, options),
     });
+  };
+  void moteur.charger(options).then(offres => {
+    demand.offres = offres;
+    demand.rendre();
   });
 }
 
-async function appliquerOffrePanier(offre, devis, estCourant) {
+async function appliquerOffrePanier(offre, devis, estCourant, options) {
   if (!estCourant() || offre.devise !== SD_SITE.currency) return;
   const avant = JSON.stringify(cart);
   const cadeaux = devis.items.filter(ligne => ligne.gift);
@@ -489,6 +547,15 @@ async function appliquerOffrePanier(offre, devis, estCourant) {
     }
   }
   try {
+    if (offre.indicatif) {
+      const actives = await window.SDRecommandations.charger(options);
+      if (!estCourant() || avant !== JSON.stringify(cart)) return;
+      if (!actives.some(active => active.indicatif && active.id === offre.id &&
+          active.totalLivreMinor === offre.totalLivreMinor && active.devise === offre.devise &&
+          JSON.stringify([active.ajouter, active.retirer]) === JSON.stringify([offre.ajouter, offre.retirer]))) {
+        throw new Error('Offre modifiée');
+      }
+    }
     const res = await sdFetch(SD_SITE.api + '/api/panier/devis', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...devis, items: Array.from(items.values()).concat(cadeaux) }),
@@ -496,7 +563,8 @@ async function appliquerOffrePanier(offre, devis, estCourant) {
     });
     const nouveau = await res.json();
     if (!estCourant() || avant !== JSON.stringify(cart)) return;
-    if (!res.ok || nouveau.currency !== offre.devise || nouveau.selected?.status !== 'firm' ||
+    if (!res.ok || nouveau.currency !== offre.devise || !nouveau.selected ||
+        (!offre.indicatif && nouveau.selected.status !== 'firm') ||
         nouveau.selected.totalMinor !== offre.totalLivreMinor || nouveau.selected.mode !== devis.delivery_mode) {
       throw new Error('Offre modifiée');
     }
@@ -637,7 +705,6 @@ function _renderCartPage() {
     return;
   }
   const quoteResponse = quoteState?.response;
-  offresPanier(quoteBody, confirmedQuote ? null : quoteResponse);
   if (piloteApplique && piloteApplique.quoteId !== quoteResponse?.quote_id) piloteApplique = null;
   const normal = quoteResponse?.selected || null;
   const avecPilote = piloteApplique && normal ? {
@@ -882,10 +949,22 @@ function _renderCartPage() {
      et la sortie (retirer le produit) pour qui veut un point relais. */
   const _fraisSuppTxt = SDDevis.amount((_isFrais && payload ? payload : quoteResponse?.options.find(o => o.mode === 'domicile_frais'))?.supplementFraisMinor);
   const _fraisNoteHtml = cartHasFrais ? `<div class="pickup-only-note">${LANG==='sv'
-    ? `Din varukorg innehåller en färskvara: den skickas inte till utlämningsställen. Den levereras hem till dig med Chronopost inom 24 h efter avsändning (tillägg för färskvaror ${_fraisSuppTxt}), eller hämtas i ateljén. Leveransadressen anges vid betalningen.`
+    ? `Din varukorg innehåller en färskvara: den skickas inte till utlämningsställen. Den levereras hem med Chronopost enligt destination (tillägg för färskvaror ${_fraisSuppTxt}), eller hämtas i ateljén. Leveransadressen anges vid betalningen.`
     : LANG==='en'
-    ? `Your cart contains a fresh product, which does not travel to pickup points. Chronopost delivers it to your home within 24 h of dispatch (fresh-product supplement ${_fraisSuppTxt}), or you collect it at the workshop. You enter the delivery address at payment.`
-    : `Votre panier contient un produit frais : il ne voyage pas en point relais. Chronopost vous le livre à domicile en 24 h après l’expédition (supplément produits frais de ${_fraisSuppTxt}), ou vous le retirez à l’atelier. L’adresse de livraison vous est demandée au paiement.`}<button type="button" onclick="_retirerProduitsFrais()">${LANG==='sv'?(_fraisKeys.length>1?'Ta bort dessa varor för att välja ett utlämningsställe':'Ta bort varan för att välja ett utlämningsställe'):LANG==='en'?(_fraisKeys.length>1?'Remove these items to choose a pickup point':'Remove this item to choose a pickup point'):(_fraisKeys.length>1?'Retirer ces produits pour choisir un point relais':'Retirer ce produit pour choisir un point relais')}</button></div>` : '';
+    ? `Your cart contains a fresh product, which does not travel to pickup points. Chronopost home delivery depends on your destination (fresh-product supplement ${_fraisSuppTxt}), or you collect it at the workshop. You enter the delivery address at payment.`
+    : `Votre panier contient un produit frais : il ne voyage pas en point relais. Chronopost livre à domicile selon la destination (supplément produits frais de ${_fraisSuppTxt}), ou vous le retirez à l’atelier. L’adresse de livraison vous est demandée au paiement.`}<button type="button" onclick="_retirerProduitsFrais()">${LANG==='sv'?(_fraisKeys.length>1?'Ta bort dessa varor för att välja ett utlämningsställe':'Ta bort varan för att välja ett utlämningsställe'):LANG==='en'?(_fraisKeys.length>1?'Remove these items to choose a pickup point':'Remove this item to choose a pickup point'):(_fraisKeys.length>1?'Retirer ces produits pour choisir un point relais':'Retirer ce produit pour choisir un point relais')}</button></div>` : '';
+  const _fraisOffresHtml = _isFrais && SD_SITE.conversionOffers === true && SD_SITE.conversionShippingOffers === true ? `
+    <fieldset class="promo-section">
+      <legend class="ck-label">${_sdT('Suggestions pour votre destination', 'Suggestions for your destination', 'Förslag för din destination')}</legend>
+      <label class="ck-label" for="sd-offres-frais-cp">${_sdT('Code postal', 'Postal code', 'Postnummer')}</label>
+      <input id="sd-offres-frais-cp" class="ck-input" type="text" inputmode="numeric" maxlength="5" autocomplete="postal-code"
+        value="${_sdAttr(saisieOffresFrais.codePostal)}" oninput="modifierDestinationOffresFrais('codePostal',this)">
+      <label class="ck-label" for="sd-offres-frais-ville">${_sdT('Ville', 'City', 'Ort')}</label>
+      <input id="sd-offres-frais-ville" class="ck-input" type="text" maxlength="60" autocomplete="address-level2"
+        value="${_sdAttr(saisieOffresFrais.ville)}" oninput="modifierDestinationOffresFrais('ville',this)">
+      <button type="button" class="promo-btn" onclick="verifierOffresFrais()">${_sdT('Vérifier les suggestions', 'Check suggestions', 'Kontrollera förslagen')}</button>
+      <p id="sd-offres-frais-statut" class="eur-note" role="status"></p>
+    </fieldset>` : '';
   const _homeShipLabel = SDDevis.amount((_isFrais && payload ? payload : quoteResponse?.options.find(o => o.mode === 'domicile_frais'))?.shippingMinor);
 
   /* Click & Collect : où et comment, dès le choix (CGV art. livraison) */
@@ -898,7 +977,7 @@ function _renderCartPage() {
   const _shipLineVal = SDDevis.amount(_portBaseMinor);
   const _shipLineLbl = (LANG==='sv'?'Leverans':LANG==='en'?'Shipping':'Livraison')
     + (window._deliveryMode === 'mondial_relay' && window._relayCarrierName ? ` <small style="color:var(--dust)">(${_sdAttr(window._relayCarrierName)})</small>` : '')
-    + (_isFrais ? ` <small style="color:var(--dust)">(Chronopost 24 h)</small>` : '');
+    + (_isFrais ? ` <small style="color:var(--dust)">(Chronopost)</small>` : '');
   // Le supplément frais sur sa propre ligne : le client voit ce qui reste dû port offert.
   const _fraisLineHtml = _isFrais ? `<div class="summary-line">
           <span>${LANG==='sv'?'Tillägg för färskvaror':LANG==='en'?'Fresh-product supplement':'Supplément produits frais'}</span>
@@ -921,7 +1000,7 @@ function _renderCartPage() {
         <h2 class="summary-title" data-sv="Orderöversikt" data-fr="Récapitulatif" data-en="Order summary">${LANG==='sv'?'Orderöversikt':LANG==='en'?'Order summary':'Récapitulatif'}</h2>
         <div class="delivery-toggle" role="group" aria-label="${LANG==='sv'?'Leveranssätt':LANG==='en'?'Delivery method':'Mode de livraison'}">
           ${cartHasFrais ? `<button type="button" class="dt-btn${_isFrais?' active':''}" aria-pressed="${_isFrais}" onclick="setDeliveryMode('domicile_frais');renderCartPageFull()">
-            ${LANG==='sv'?'Chronopost hem':LANG==='en'?'Chronopost home':'Chronopost domicile'}<small>${_homeShipLabel} · 24 h</small>
+            ${LANG==='sv'?'Chronopost hem':LANG==='en'?'Chronopost home':'Chronopost domicile'}<small>${_homeShipLabel}</small>
           </button>` : `<button type="button" class="dt-btn${window._deliveryMode==='mondial_relay'?' active':''}" aria-pressed="${window._deliveryMode==='mondial_relay'}"${cartHasPickupOnly?' disabled':''} onclick="setDeliveryMode('mondial_relay');renderCartPageFull()">
             ${LANG==='sv'?'Utlämningsställe':LANG==='en'?'Pickup point':'Point relais'}<small>${_relayShipLabel}</small>
           </button>`}
@@ -931,6 +1010,7 @@ function _renderCartPage() {
         </div>
         ${_pickupOnlyHtml}
         ${_fraisNoteHtml}
+        ${_fraisOffresHtml}
         ${_pickupInfoHtml}
         ${relayPickerHtml}
         <div class="summary-line">
@@ -993,6 +1073,7 @@ function _renderCartPage() {
         </div>
       </div>
     </div>`;
+  offresPanier(quoteBody, confirmedQuote ? null : quoteResponse);
 }
 
 /* Retire les produits « retrait uniquement » et rend la livraison possible */

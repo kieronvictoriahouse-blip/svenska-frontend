@@ -41,7 +41,8 @@
   }
 
   async function charger(options) {
-    var resultat = await requete(options, '', options.devis);
+    var corps = options.livraison ? Object.assign({}, options.devis, { livraison: options.livraison }) : options.devis;
+    var resultat = await requete(options, '', corps);
     return resultat && Array.isArray(resultat.offers) ? resultat.offers.filter(offreValide).slice(0, 2) : VIDE;
   }
 
@@ -50,7 +51,7 @@
     if (options.choixRecette !== true || (options.phase !== 'affecter' && options.phase !== 'reserver')) return null;
     return requete(options, '/pilote', {
       phase: options.phase, choixRecette: true, devis: options.devis, quote_id: options.quoteId, cartId: options.cartId,
-      jeton: options.jeton, preuve: options.preuve, cartId: options.cartId, reservation_id: options.reservationId
+      jeton: options.jeton, preuve: options.preuve, reservation_id: options.reservationId
     });
   }
 
@@ -68,7 +69,7 @@
       var titre = document.createElement('span');
       titre.textContent = intitule;
       var total = document.createElement('strong');
-      total.textContent = options.formaterPrix(offre.totalLivreMinor, offre.devise);
+      total.textContent = options.formaterPrix(offre.totalLivreMinor, offre.devise, offre);
       var bouton = document.createElement('button');
       bouton.type = 'button';
       bouton.textContent = options.action;

@@ -11,3 +11,9 @@ Le panier principal appelle le module quand un devis ferme correspondant est aff
 L’expérience reste désactivée lors du chargement. Aucune clé de signature ne doit être placée dans le navigateur. Un test ou une fixture autorisée fournit la preuve courte. L’activation commerciale et les textes restent soumis à la validation prévue.
 
 Exécuter `node --test tests/front-pr08-pr10.test.cjs`. Les cas couvrent le devis courant, le rejet des réponses dépassées, la délégation à la mutation normale, la sortie DOM sous forme de texte et l’idempotence de la clé passée au pilote.
+
+## Suggestions expédiées
+
+Le drapeau vitrine `conversionShippingOffers` ouvre la voie expédiée en recette en complément de `conversionOffers`. La sélection d’un point relais apporte une attestation fournie par la recherche serveur. Pour un panier de produits frais, une vérification facultative reçoit le code postal et la ville lors d’un clic explicite. Ces données restent en mémoire dans la vitrine. Les champs sont absents lorsque la voie de recette est désactivée.
+
+Les propositions expédiées portent un total estimé pour le mode choisi. Une réponse ancienne ou une adresse modifiée masque l’offre. Avant de modifier le panier, refaire la vérification d’offre et la cotation du panier candidat. L’adresse finale reste collectée par Stripe. `tests/front-pr08-transport.test.cjs` vérifie les parcours relais et frais et la fermeture du drapeau.
