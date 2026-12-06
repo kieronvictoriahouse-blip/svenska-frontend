@@ -357,21 +357,21 @@
   var TXT = {
     fr: {
       title: 'Cookies',
-      description: 'Avec votre accord, Google Analytics mesure l’utilisation du site. Vous pouvez choisir séparément les cookies publicitaires, utilisés pour mesurer les annonces et les personnaliser lorsque les services publicitaires sont activés. Modifiez votre choix via « Cookies » en bas de page.',
+      description: 'Avec votre accord, Google Analytics mesure l’utilisation du site et nous suivons le contenu de votre panier en cours, sans lien avec votre identité. Vous pouvez choisir séparément les cookies publicitaires, utilisés pour mesurer les annonces et les personnaliser lorsque les services publicitaires sont activés. Modifiez votre choix via « Cookies » en bas de page.',
       accept: 'Tout accepter', refuse: 'Tout refuser', details: 'En savoir plus', customise: 'Personnaliser',
-      save: 'Enregistrer mes choix', audience: 'Mesure d’audience (Google Analytics)', ads: 'Publicité (Google Ads si activé)'
+      save: 'Enregistrer mes choix', audience: 'Mesure d’audience (Google Analytics, paniers en cours)', ads: 'Publicité (Google Ads si activé)'
     },
     en: {
       title: 'Cookies',
-      description: 'With your permission, Google Analytics measures how the site is used. You can make a separate choice about cookies for measuring and personalising ads when advertising services are enabled. Change your choice using “Cookies” at the bottom of the page.',
+      description: 'With your permission, Google Analytics measures how the site is used and we follow the contents of your current basket, without linking it to you. You can make a separate choice about cookies for measuring and personalising ads when advertising services are enabled. Change your choice using “Cookies” at the bottom of the page.',
       accept: 'Accept all', refuse: 'Decline all', details: 'Learn more', customise: 'Customise',
-      save: 'Save my choices', audience: 'Analytics (Google Analytics)', ads: 'Advertising (Google Ads if enabled)'
+      save: 'Save my choices', audience: 'Analytics (Google Analytics, current baskets)', ads: 'Advertising (Google Ads if enabled)'
     },
     sv: {
       title: 'Cookies',
-      description: 'Med ditt samtycke mäter Google Analytics hur webbplatsen används. Du kan välja separat om kakor får användas för att mäta och anpassa annonser när annonstjänsterna är aktiverade. Ändra ditt val via ”Cookies” längst ner på sidan.',
+      description: 'Med ditt samtycke mäter Google Analytics hur webbplatsen används och vi följer innehållet i din pågående kundvagn, utan koppling till dig. Du kan välja separat om kakor får användas för att mäta och anpassa annonser när annonstjänsterna är aktiverade. Ändra ditt val via ”Cookies” längst ner på sidan.',
       accept: 'Acceptera alla', refuse: 'Avböj alla', details: 'Läs mer', customise: 'Anpassa',
-      save: 'Spara mina val', audience: 'Besöksstatistik (Google Analytics)', ads: 'Annonsering (Google Ads om aktiverat)'
+      save: 'Spara mina val', audience: 'Besöksstatistik (Google Analytics, pågående kundvagnar)', ads: 'Annonsering (Google Ads om aktiverat)'
     }
   };
 

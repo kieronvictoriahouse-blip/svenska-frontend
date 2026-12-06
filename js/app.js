@@ -206,10 +206,12 @@ function sdNewCartRevision() {
 }
 function saveCart(createdByCustomer = false) {
   try {
-    const hadCart = Object.values(_sdLSGet('sd_cart', {})).some(qty => qty > 0);
+    const avant = _sdLSGet('sd_cart', {});
+    const hadCart = Object.values(avant).some(qty => qty > 0);
     localStorage.setItem(SD_CART_REVISION_KEY, sdNewCartRevision());
     localStorage.setItem('sd_cart', JSON.stringify(cart));
     window.dispatchEvent(new Event('sd:panier-modifie'));
+    sdSuiviPanier(avant, cart);
     if (!Object.values(cart).some(qty => qty > 0)) {
       localStorage.removeItem(SD_CHECKOUT_ATTEMPT_KEY);
       localStorage.removeItem(SD_OPERATIONAL_CART_KEY);
@@ -283,6 +285,7 @@ function sdRememberCheckoutCart(orderId, snapshot) {
       return;
     }
     sessionStorage.setItem(SD_CHECKOUT_RETURN_KEY, JSON.stringify({ orderId, ...snapshot }));
+    _sdSuiviEnvoi('paiement');
   } catch (e) {}
 }
 function sdClearPaidCheckoutCart(orderId) {
@@ -292,6 +295,7 @@ function sdClearPaidCheckoutCart(orderId) {
     sessionStorage.removeItem(SD_CHECKOUT_RETURN_KEY);
     if (snapshot.revision !== localStorage.getItem(SD_CART_REVISION_KEY)
       || snapshot.cart !== localStorage.getItem('sd_cart')) return false;
+    _sdSuiviPaye();
     localStorage.setItem(SD_CART_REVISION_KEY, sdNewCartRevision());
     localStorage.removeItem('sd_cart');
     localStorage.removeItem('sd_cart_products');
@@ -307,6 +311,117 @@ function sdClearPaidCheckoutCart(orderId) {
     return true;
   } catch (e) { return false; }
 }
+/* Paniers en cours (back-office /admin/paniers), version conforme.
+   - Tout visiteur : compteurs anonymes (panier démarré, articles ajoutés ou
+     retirés par produit). Aucun identifiant, ni page, ni adresse.
+   - Avec l'accord « mesure d'audience » seulement : le détail du panier, sous
+     un identifiant aléatoire propre à ce panier (sd_panier_suivi), effacé au
+     paiement et au retrait de l'accord. Type de page, jamais son adresse.
+   Jamais bloquant : une erreur ici n'affecte pas le panier. */
+var SD_SUIVI_KEY = 'sd_panier_suivi';
+var _sdSuiviLignes = {}, _sdSuiviDemarre = false, _sdSuiviT = null;
+function _sdSuiviActif() {
+  var api = (window.SD_SITE && SD_SITE.api) || '';
+  // En local, ne jamais écrire dans la base de production.
+  if (/^(localhost|127\.|\[::1\])/.test(location.hostname) && /swedishcravings\.fr/.test(api)) return false;
+  return !!api;
+}
+/* L'accord doit avoir été donné devant le bandeau qui mentionne les paniers
+   en cours : un accord plus ancien (Google Analytics seul) ne suffit pas. Le
+   marqueur est posé quand le visiteur fait son choix avec ce bandeau. */
+var SD_SUIVI_ACCORD_KEY = 'sd_panier_accord_v1';
+function _sdSuiviAccord() {
+  try {
+    return typeof window.sdConsent === 'function' && window.sdConsent('audience') === 'granted'
+      && localStorage.getItem(SD_SUIVI_ACCORD_KEY) === '1';
+  } catch (e) { return false; }
+}
+function _sdSuiviPage() {
+  var p = location.pathname;
+  if (p === '/' || /^\/index(\.html)?$/.test(p)) return 'accueil';
+  if (/^\/boutique/.test(p)) return 'boutique';
+  if (/^\/produit/.test(p)) return 'produit';
+  if (/^\/panier/.test(p)) return 'panier';
+  return 'autre';
+}
+function _sdSuiviQuantites(c) {
+  var q = {};
+  Object.keys(c || {}).forEach(function (k) {
+    var n = Number(c[k]) || 0; if (n <= 0) return;
+    var i = k.indexOf('_'), id = i === -1 ? k : k.slice(0, i);
+    q[id] = (q[id] || 0) + n;
+  });
+  return q;
+}
+function sdSuiviPanier(avant, apres) {
+  try {
+    var a = _sdSuiviQuantites(avant), b = _sdSuiviQuantites(apres);
+    if (!Object.keys(a).length && Object.keys(b).length) _sdSuiviDemarre = true;
+    Object.keys(Object.assign({}, a, b)).forEach(function (id) {
+      var d = (b[id] || 0) - (a[id] || 0); if (!d) return;
+      var l = _sdSuiviLignes[id] || (_sdSuiviLignes[id] = { id: id, ajouts: 0, retraits: 0 });
+      if (d > 0) l.ajouts += d; else l.retraits -= d;
+    });
+    clearTimeout(_sdSuiviT); _sdSuiviT = setTimeout(_sdSuiviEnvoi, 1200);
+  } catch (e) {}
+}
+function _sdSuiviArticles() {
+  var cp = _sdCartProducts();
+  return Object.entries(cart).filter(function (e) { return e[1] > 0; }).map(function (e) {
+    var key = e[0], i = key.indexOf('_'), id = i === -1 ? key : key.slice(0, i);
+    var p = (window.PRODUCTS || []).find(function (x) { return String(x.uuid || x.id) === id; }) || cp[id] || {};
+    var base = Number(p.price) || 0, px = window.SDPrice ? SDPrice.effective(base, p) : base;
+    return { id: id, qty: e[1], name: p.name ? (p.name.fr || p.name[LANG] || '') : '', price: Math.round(px * 100) / 100, photo: p.photo || null };
+  });
+}
+/* text/plain : requête simple, sans requête préalable CORS, que le navigateur
+   n'envoie pas pendant le déchargement de la page. */
+function _sdSuiviPoster(corps) {
+  fetch(SD_SITE.api + '/api/paniers/live', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, keepalive: true, body: JSON.stringify(corps) }).catch(function () {});
+}
+function _sdSuiviEnvoi(statut) {
+  try {
+    clearTimeout(_sdSuiviT); _sdSuiviT = null;
+    if (!_sdSuiviActif()) return;
+    var corps = { v: 2 };
+    var lignes = Object.keys(_sdSuiviLignes).map(function (id) { return _sdSuiviLignes[id]; });
+    if (_sdSuiviDemarre || lignes.length) corps.evenements = { demarre: _sdSuiviDemarre, lignes: lignes };
+    _sdSuiviLignes = {}; _sdSuiviDemarre = false;
+    var sid = localStorage.getItem(SD_SUIVI_KEY);
+    var items = _sdSuiviAccord() ? _sdSuiviArticles() : [];
+    if (items.length) {
+      if (!sid) { sid = sdNewCartRevision(); localStorage.setItem(SD_SUIVI_KEY, sid); }
+      corps.panier = { sid: sid, items: items, page_type: _sdSuiviPage(), lang: (typeof LANG !== 'undefined' && LANG) || 'fr',
+        mobile: window.matchMedia ? matchMedia('(max-width: 760px)').matches : null, statut: statut === 'paiement' ? 'paiement' : 'en_cours' };
+    } else if (sid) {
+      corps.panier = { sid: sid, effacer: true };
+      localStorage.removeItem(SD_SUIVI_KEY);
+    }
+    if (corps.evenements || corps.panier) _sdSuiviPoster(corps);
+  } catch (e) {}
+}
+function _sdSuiviPaye() {
+  try {
+    var sid = localStorage.getItem(SD_SUIVI_KEY);
+    localStorage.removeItem(SD_SUIVI_KEY);
+    if (!sid || !_sdSuiviActif()) return;
+    _sdSuiviPoster({ v: 2, panier: _sdSuiviAccord() ? { sid: sid, statut: 'paye' } : { sid: sid, effacer: true } });
+  } catch (e) {}
+}
+// Identifiant de l'ancien suivi, posé sans accord : retiré.
+try { localStorage.removeItem('sd_cart_sid'); } catch (e) {}
+window.addEventListener('load', function () {
+  try { if (Object.values(cart).some(function (q) { return q > 0; }) || localStorage.getItem(SD_SUIVI_KEY)) _sdSuiviT = setTimeout(_sdSuiviEnvoi, 1200); } catch (e) {}
+});
+// Un ajout suivi d'un changement de page immédiat part quand même (keepalive).
+window.addEventListener('pagehide', function () { if (_sdSuiviT !== null) _sdSuiviEnvoi(); });
+window.addEventListener('sd:consent-purposes', function (e) {
+  try {
+    if (e && e.detail && e.detail.audience === 'granted') localStorage.setItem(SD_SUIVI_ACCORD_KEY, '1');
+    else localStorage.removeItem(SD_SUIVI_ACCORD_KEY);
+  } catch (x) {}
+  clearTimeout(_sdSuiviT); _sdSuiviT = setTimeout(_sdSuiviEnvoi, 300);
+});
 /* Panier synchronisé entre onglets. La page de confirmation vide le panier
    après paiement, mais seulement dans SON onglet : un autre onglet ouvert
    gardait l'ancien panier en mémoire, le ré-écrivait, et le recalage sur le
