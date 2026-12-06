@@ -71,6 +71,7 @@ test('la hausse vérifiée au paiement impose une nouvelle confirmation et retra
   await page.locator('#btn-add-pdp').click();
   await page.goto(fixture.origin + '/panier.html');
   await page.getByRole('button', { name: /Click & Collect/i }).click();
+  await page.getByRole('button', { name: /Click & Collect/i, pressed: true }).waitFor();
   await page.locator('#checkout-email-input').fill('client-recette@example.invalid');
   const pay = page.locator('.cart-page-summary .btn-pay');
   await pay.click();
@@ -80,8 +81,10 @@ test('la hausse vérifiée au paiement impose une nouvelle confirmation et retra
   assert.equal(submitted.length, 1);
   assert.equal(submitted[0].devis_accepte.totalMinor, 1220);
   assert.equal(submitted[0].devis_accepte.mode, 'pickup');
-  await pay.click();
-  await page.waitForURL(/success\.html/);
+  await Promise.all([
+    page.waitForURL(/success\.html/, { waitUntil: 'commit' }),
+    pay.click(),
+  ]);
   assert.equal(submitted.length, 2);
   assert.deepEqual(submitted[1].devis_accepte, {
     currency: 'EUR', mode: 'pickup', pays: 'FR', subtotalMinor: 1320, discountMinor: 0,

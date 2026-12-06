@@ -54,14 +54,42 @@ async function bodyOf(req) {
 
 async function orderAsPickup(page, address) {
   await page.getByRole('button', { name: /Click & Collect/i }).click();
+  await page.getByRole('button', { name: /Click & Collect/i, pressed: true }).waitFor();
   await page.locator('#checkout-email-input').fill(address);
-  await page.locator('#cart-page-root .btn-pay').click();
-  await page.waitForURL(/success\.html/);
+  await Promise.all([
+    page.waitForURL(/success\.html/, { waitUntil: 'commit' }),
+    page.locator('#cart-page-root .btn-pay').click(),
+  ]);
 }
 
 const countInCart = (page) => page.evaluate(
   id => JSON.parse(localStorage.getItem('sd_cart') || '{}')[id], product.id,
 );
+
+test('un rafraîchissement du panier pendant le clic conserve le choix du retrait', async t => {
+  let releaseGift;
+  const giftPending = new Promise(resolve => { releaseGift = resolve; });
+  t.after(() => releaseGift());
+  const { fixture, page, errors } = await openRecette(t, new Map([
+    ['GET /api/gift-offer', async (_req, res) => {
+      await giftPending;
+      if (!res.destroyed) json(res, { offers: [{ id: 'gift-fixture', products: [] }] });
+    }],
+  ]));
+  await page.addInitScript(id => localStorage.setItem('sd_cart', JSON.stringify({ [id]: 1 })), product.id);
+  await page.goto(fixture.origin + '/panier.html');
+  await page.locator('#sd-consent [data-c=denied]').click();
+  assert.deepEqual(errors, []);
+  const pickup = page.getByRole('button', { name: /Click & Collect/i });
+  await pickup.hover();
+  await page.mouse.down();
+  releaseGift();
+  await page.waitForFunction(() => window._giftOffers?.[0]?.id === 'gift-fixture');
+  await page.mouse.up();
+  await page.getByRole('button', { name: /Click & Collect/i, pressed: true }).waitFor();
+  await page.locator('.cart-page-summary .total').getByText(/12,20/).waitFor();
+  assert.deepEqual(errors, []);
+});
 
 test('un paiement différé ou refusé ne vide pas le panier et un retour ancien préserve une nouvelle révision', async t => {
   let status = 'pending';

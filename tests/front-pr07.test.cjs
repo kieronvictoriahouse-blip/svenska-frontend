@@ -79,8 +79,10 @@ test('une fusion au-delà du stock conserve la quantité existante et demande un
   const old = { [product.id + '_100 g']: 8 };
   await page.evaluate(cart => localStorage.setItem('sd_cart', JSON.stringify(cart)), old);
   await page.getByRole('button', { name: 'Commander ce produit' }).click();
-  await page.getByRole('button', { name: 'Ajouter au panier et voir le devis' }).click();
-  await page.locator('#toast').getByText(/Quantité maximale/).waitFor();
+  await Promise.all([
+    page.locator('#toast').getByText(/Quantité maximale/).waitFor(),
+    page.getByRole('button', { name: 'Ajouter au panier et voir le devis' }).click(),
+  ]);
   assert.match(page.url(), /\/produit\//);
   assert.deepEqual(await persistedCart(page), old);
   assert.deepEqual(errors, []);

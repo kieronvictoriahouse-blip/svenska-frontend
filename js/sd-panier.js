@@ -3,6 +3,8 @@ let demandeOffresPanier = null;
 let piloteApplique = null;
 const cleArticleOffre = ligne => String(ligne.id) + (ligne.variant ? '_' + ligne.variant : '');
 let displayedQuote = null;
+let checkoutPress = null;
+let cartRenderPending = false;
 
 /* Réglages de la vitrine (SD_SITE, posé par app.js). Swedish Cravings :
    France, retrait à l'atelier possible, paiement en euros, comme avant. */
@@ -348,10 +350,47 @@ function giftEarned(offer, cart, subtotal){
   renderCartPageFull();
 })();
 
+function releaseCheckoutPress() {
+  checkoutPress = null;
+  if (cartRenderPending) requestAnimationFrame(() => {
+    if (cartRenderPending) renderCartPageFull();
+  });
+}
+
+// Un retour réseau peut remplacer le bouton entre le début et la fin du geste.
+document.addEventListener('pointerdown', event => {
+  if (event.isPrimary && event.button === 0 &&
+      event.target?.closest?.('#cart-page-root .dt-btn, #cart-page-root .btn-pay, #pay-bar-btn')) {
+    checkoutPress = { pointerId: event.pointerId };
+  }
+}, true);
+document.addEventListener('click', () => {
+  if (checkoutPress) releaseCheckoutPress();
+}, true);
+document.addEventListener('pointerup', event => {
+  const press = checkoutPress;
+  if (press?.pointerId !== event.pointerId) return;
+  const release = () => { if (checkoutPress === press) releaseCheckoutPress(); };
+  // WebKit peut synthétiser le clic tactile après le relâchement.
+  if (event.pointerType === 'touch') setTimeout(release, 400);
+  else requestAnimationFrame(release);
+}, true);
+document.addEventListener('pointercancel', event => {
+  if (checkoutPress?.pointerId === event.pointerId) releaseCheckoutPress();
+}, true);
+window.addEventListener('blur', () => {
+  if (checkoutPress) releaseCheckoutPress();
+});
+
 /* La page est redessinée d'un bloc (chargement des produits, cadeau, code…).
    On garde le champ actif et la position du curseur : sans cela, chaque
    redessin fermait le clavier mobile au milieu de la saisie. */
 function renderCartPageFull() {
+  if (checkoutPress) {
+    cartRenderPending = true;
+    return;
+  }
+  cartRenderPending = false;
   const a = document.activeElement;
   const keep = a && a.id && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)
     ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
