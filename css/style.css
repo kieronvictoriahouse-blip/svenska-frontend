@@ -615,6 +615,10 @@ body.sd-atc-visible { padding-bottom: var(--sd-atc-h, 72px); }
   .sticky-atc-name { font-size: 14px; }
 }
 
+.pdp-direct { margin: -12px 0 20px; }
+#pdp-direct-options:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
+#pdp-direct-existing { text-decoration: underline; }
+
 /* ── MOBILE FILTER TOGGLE (boutique) ── */
 .mob-filter-btn {
   display: none; width: 100%; background: var(--heather); color: var(--on-heather);

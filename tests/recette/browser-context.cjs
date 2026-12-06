@@ -5,16 +5,17 @@ async function isolatedContext(browser, origin, options = {}) {
     throw new Error('La vitrine de recette doit écouter sur 127.0.0.1 avec un port explicite.');
   }
 
-  const context = await browser.newContext({ ...options, serviceWorkers: 'block' });
+  const { siteConfig, ...browserOptions } = options;
+  const context = await browser.newContext({ ...browserOptions, serviceWorkers: 'block' });
 
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
     return url.origin === origin ? route.continue() : route.abort('blockedbyclient');
   });
   await context.routeWebSocket('**/*', route => route.close());
-  await context.addInitScript(testOrigin => {
-    window.SD_SITE = { ...(window.SD_SITE || {}), api: testOrigin, siteUrl: testOrigin };
-  }, origin);
+  await context.addInitScript(({ origin, siteConfig }) => {
+    window.SD_SITE = { ...(window.SD_SITE || {}), ...siteConfig, api: origin, siteUrl: origin };
+  }, { origin, siteConfig });
 
   return context;
 }

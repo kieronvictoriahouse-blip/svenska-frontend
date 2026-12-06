@@ -460,7 +460,46 @@ function _sdStockMsg(kind,n){if(kind==='out')return LANG==='en'?'Out of stock':L
 /* Ajout au panier. Le tiroir s'ouvre et confirme lui-même l'ajout (bandeau
    en tête du tiroir, lu par les lecteurs d'écran) : le toast ne recouvre
    plus le bouton « Commander » sur mobile. */
-function addToCart(id,qty=1,variant=null){if(id===undefined||id===null||String(id)==='NaN'||String(id)==='undefined')return;const p=_sdFindProd(id);const cid=(p&&p.uuid)?p.uuid:id;const key=variant?`${cid}_${variant}`:`${cid}`;const stock=_sdStock(p);if(stock<=0){showToast(_sdStockMsg('out'));return;}const already=_sdCartQtyForProduct(cid);let add=qty;if(stock!==Infinity)add=Math.min(qty,Math.max(0,stock-already));if(add<=0){openCart();showToast(_sdStockMsg('max'));return;}cart[key]=(cart[key]||0)+add;saveCart();updateCartBadge();if(p){try{const cp=_sdCartProducts();cp[String(cid)]={name:p.name,photo:p.photo,price:p.price,weight:p.weight,variants:p.variants||[],pickup_only:!!p.pickup_only,frais:!!p.frais,discountType:p.discountType||null,discountValue:p.discountValue!=null?p.discountValue:null,discountStart:p.discountStart||null,discountEnd:p.discountEnd||null,preorder:!!p.preorder,preorderShip:p.preorderShip||null,preorderEnd:p.preorderEnd||null};localStorage.setItem('sd_cart_products',JSON.stringify(cp));}catch(e){}}sdTrackAddToCart(p,add);openCart();if(stock!==Infinity&&add<qty){showToast(_sdStockMsg('only',stock));}else if(p){const name=(p.name&&(p.name[LANG]||p.name.fr))||'';showToast(_sdT('Ajouté au panier : ','Added to cart: ','Tillagd i korgen: ')+name);}}
+function addToCart(id, qty = 1, variant = null, { drawer = true, fullQuantity = false } = {}) {
+  if (id === undefined || id === null || String(id) === 'NaN' || String(id) === 'undefined') return 0;
+  const p = _sdFindProd(id);
+  const cid = p?.uuid || id;
+  const key = variant ? String(cid) + '_' + variant : String(cid);
+  const stock = _sdStock(p);
+  if (stock <= 0) { showToast(_sdStockMsg('out')); return 0; }
+  const available = Math.max(0, stock - _sdCartQtyForProduct(cid));
+  const add = Math.min(qty, available);
+  if (add <= 0 || (fullQuantity && add < qty)) {
+    if (drawer) openCart();
+    showToast(add ? _sdStockMsg('only', available) : _sdStockMsg('max'));
+    return 0;
+  }
+  cart[key] = (cart[key] || 0) + add;
+  saveCart();
+  updateCartBadge();
+  if (p) {
+    try {
+      const cp = _sdCartProducts();
+      cp[String(cid)] = {
+        name: p.name, photo: p.photo, price: p.price, weight: p.weight, variants: p.variants || [],
+        pickup_only: !!p.pickup_only, frais: !!p.frais, discountType: p.discountType || null,
+        discountValue: p.discountValue != null ? p.discountValue : null,
+        discountStart: p.discountStart || null, discountEnd: p.discountEnd || null,
+        preorder: !!p.preorder, preorderShip: p.preorderShip || null, preorderEnd: p.preorderEnd || null,
+      };
+      localStorage.setItem('sd_cart_products', JSON.stringify(cp));
+    } catch (e) {}
+  }
+  sdTrackAddToCart(p, add);
+  if (drawer) openCart();
+  if (add < qty) {
+    showToast(_sdStockMsg('only', stock));
+  } else if (drawer) {
+    const name = p?.name?.[LANG] || p?.name?.fr || '';
+    showToast(_sdT('Ajouté au panier : ', 'Added to cart: ', 'Tillagd i korgen: ') + name);
+  }
+  return add;
+}
 function openSnipcartCheckout(){closeCart(false);if(!/\/panier(\.html)?$/.test(window.location.pathname))window.location.href='/panier';}
 function _snipAdd(){}
 function changeQty(key,delta){var ri=key.indexOf('_');var cid=ri===-1?key:key.slice(0,ri);var p=_sdFindProd(cid);var stock=_sdStock(p);var target=(cart[key]||0)+delta;if(target>0&&stock!==Infinity){var others=_sdCartQtyForProduct(cid)-(cart[key]||0);var maxThis=stock-others;if(target>maxThis){target=Math.max(0,maxThis);showToast(_sdStockMsg('only',stock));}}if(target<=0)delete cart[key];else cart[key]=target;saveCart();updateCartBadge();renderCartDrawer();}

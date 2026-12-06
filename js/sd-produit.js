@@ -420,6 +420,7 @@ function renderPdpDevis() {
     stickyBar.appendChild(stickyQuote);
   }
   if (stickyQuote) stickyQuote.hidden = true;
+  const direct = showPdpDirectPurchase();
   if (trust) trust.textContent = '';
   if (sdIsOut(product)) {
     ship.textContent = '';
@@ -438,6 +439,7 @@ function renderPdpDevis() {
     const sticky = document.getElementById('sticky-atc-price');
     if (sticky) sticky.textContent = price;
   }
+  if (direct) direct.hidden = false;
   const detail = SDDevis.method(option);
   const total = SDDevis.amount(option.totalMinor);
   const shipping = SDDevis.amount(option.shippingMinor);
@@ -548,14 +550,61 @@ async function pdpAlertSubmit(e) {
   return false;
 }
 
-function pdpAdd() {
-  if (!pdpProduct || sdIsOut(pdpProduct)) return;
+function addPdpToCart(options) {
+  if (!pdpProduct || sdIsOut(pdpProduct)) return 0;
   const id = String(pdpProduct.uuid || pdpProduct.id);
-  /* Catalogue pas encore chargé (arrivée directe depuis Google) : la fiche y
-     est glissée pour que le contrôle de stock et le suivi GA4 la trouvent.
-     Avant, le clic ne faisait rien ou partait avec un article vide. */
+  /* Fiche ouverte avant le chargement du catalogue : conserver le contrôle
+     de stock et le prix de l’article lors de la mise en panier. */
   if (Array.isArray(window.PRODUCTS) && !_sdFindProd(id)) window.PRODUCTS.push(pdpProduct);
-  addToCart(id, pdpQtyVal, (selectedVariant && selectedVariant.label) || null);
+  return addToCart(id, pdpQtyVal, selectedVariant?.label || null, options);
+}
+
+function pdpAdd() {
+  addPdpToCart();
+}
+
+function showPdpDirectPurchase() {
+  if (SD_SITE.conversionDirectPurchase !== true) return null;
+  let section = document.getElementById('pdp-direct');
+  if (!section) {
+    section = document.createElement('div');
+    section.id = 'pdp-direct';
+    section.className = 'pdp-direct';
+    section.innerHTML = '<button type="button" class="btn-outline-dark" id="pdp-direct-open" aria-expanded="false" aria-controls="pdp-direct-options"></button>'
+      + '<div id="pdp-direct-options" hidden>'
+      + '<button type="button" class="btn-outline-dark" id="pdp-direct-merge"></button>'
+      + '<a href="/panier.html" id="pdp-direct-existing"></a></div>';
+    document.querySelector('.add-row')?.after(section);
+    const open = section.querySelector('#pdp-direct-open');
+    const choices = section.querySelector('#pdp-direct-options');
+    const merge = section.querySelector('#pdp-direct-merge');
+    const toggle = function (expanded) {
+      choices.hidden = !expanded;
+      open.setAttribute('aria-expanded', String(expanded));
+      if (expanded) merge.focus();
+    };
+    const checkout = function (mergeRequested) {
+      // Relire le panier après un changement éventuel dans un autre onglet.
+      try { cart = localStorage.getItem('sd_cart') === null ? {} : _sdLSGet('sd_cart', cart); } catch (e) {}
+      if (!mergeRequested && _sdCartCount()) { toggle(true); return; }
+      if (addPdpToCart({ drawer: false, fullQuantity: true })) location.assign('/panier.html');
+    };
+    open.addEventListener('click', () => {
+      if (choices.hidden) checkout(false);
+      else toggle(false);
+    });
+    merge.addEventListener('click', () => checkout(true));
+    section.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || choices.hidden) return;
+      toggle(false);
+      open.focus();
+    });
+  }
+  section.querySelector('#pdp-direct-open').textContent = _T('Commander ce produit', 'Buy this product', 'Beställ den här varan');
+  section.querySelector('#pdp-direct-merge').textContent = _T('Ajouter au panier et voir le devis', 'Add to my cart and review the quote', 'Lägg i korgen och visa priset');
+  section.querySelector('#pdp-direct-existing').textContent = _T('Continuer avec mon panier', 'Continue with my cart', 'Fortsätt med min varukorg');
+  section.hidden = true;
+  return section;
 }
 
 function toggleWish() {
