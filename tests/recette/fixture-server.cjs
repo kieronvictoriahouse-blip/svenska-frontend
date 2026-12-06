@@ -16,6 +16,35 @@ const product = Object.freeze({
   is_active: true,
   categories: { slug: 'snacks', name_fr: 'Chips & Snacks' },
 });
+async function readJson(req) {
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  return JSON.parse(body);
+}
+
+function fixtureQuote(body, unitMinor = 1220, fresh = false) {
+  const lines = body.items.filter(item => !item.gift).map(item => ({
+    product_id: item.id, quantity: item.quantity, variant: item.variant ?? null,
+    unitMinor, totalMinor: unitMinor * item.quantity,
+  }));
+  const subtotalMinor = lines.reduce((acc, item) => acc + item.totalMinor, 0);
+  const delivery = fresh ? 'domicile_frais' : 'mondial_relay';
+  const options = [delivery, 'pickup'].map(mode => {
+    const pays = body.country || 'FR';
+    const portBaseMinor = mode === 'pickup' || subtotalMinor >= 2900 ? 0 : 490;
+    const supplementFraisMinor = mode === 'domicile_frais' ? 699 : 0;
+    const shippingMinor = portBaseMinor + supplementFraisMinor;
+    return {
+      mode, pays, international: false, status: mode === 'pickup' ? 'firm' : 'estimate',
+      requires: mode === 'pickup' ? [] : ['DELIVERY_ADDRESS_REQUIRED'],
+      subtotalMinor, discountMinor: 0, portBaseMinor, supplementFraisMinor, shippingMinor,
+      totalMinor: subtotalMinor + shippingMinor, seuilFrancoMinor: 2900,
+      manqueFrancoMinor: Math.max(0, 2900 - subtotalMinor), portBaseOffert: portBaseMinor === 0,
+    };
+  });
+  const selected = options.find(option => option.mode === body.delivery_mode) || null;
+  return { quote_id: 'quote-fixture', currency: 'EUR', lines, options, selected, status: selected?.status, requires: selected?.requires || [] };
+}
 const routes = new Map([
   ['GET /api/products', { products: [product] }],
   ['GET /api/products/' + product.id, { product }],
@@ -25,6 +54,10 @@ const routes = new Map([
   ['GET /api/homepage', { sections: [] }],
   ['GET /api/gift-offer', { offer: null, offers: [] }],
   ['GET /api/arrivage', { products: [] }],
+  ['POST /api/panier/devis', async (req, res) => {
+    const body = await readJson(req);
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(fixtureQuote(body)));
+  }],
 ]);
 const types = Object.freeze({
   '.html': 'text/html; charset=utf-8',
@@ -119,4 +152,4 @@ async function startFixtureServer(overrides = new Map()) {
   };
 }
 
-module.exports = { product, startFixtureServer };
+module.exports = { fixtureQuote, product, readJson, startFixtureServer };

@@ -326,6 +326,8 @@
   function cartData() {
     var c = cartMap();
     var keys = Object.keys(c).filter(function (k) { return c[k] > 0; });
+    var quote = SDDevis.watch('catalogue', SDDevis.cartPreview(), renderCart);
+    var option = SDDevis.select(quote, window._deliveryMode);
     var lines = keys.map(function (key) {
       var cid = baseOf(key), variant = variantOf(key);
       // Produit pas encore chargé : la copie gardée à l'ajout suffit pour l'afficher.
@@ -334,7 +336,8 @@
       var vv = null;
       for (var i = 0; i < vs.length; i++) { if (variant ? vs[i].label === variant : i === 0) { vv = vs[i]; break; } }
       var base = vv ? vv.price : (raw.price || 0);
-      var eff = window.SDPrice ? SDPrice.effective(base, raw) : base;
+      var quoted = SDDevis.line(quote, String(raw.uuid || cid), variant);
+      var eff = quoted ? SDDevis.number(quoted.unitMinor) : window.SDPrice ? SDPrice.effective(base, raw) : base;
       var name = raw.name ? (typeof raw.name === 'object' ? (raw.name[L()] || raw.name.fr || '') : raw.name) : '';
       return {
         key: key, cid: cid, name: name, sub: variant || raw.weight || '', unit: eff, qty: c[key],
@@ -344,9 +347,7 @@
     }).filter(Boolean);
     var count = keys.reduce(function (n, k) { return n + c[k]; }, 0);
     var total = lines.reduce(function (n, l) { return n + l.total; }, 0);
-    var fr = SD_SHIP.rules(false), eu = SD_SHIP.rules(true);
-    var shipCost = total >= fr.threshold ? 0 : fr.cost;
-    return { lines: lines, count: count, total: total, threshold: fr.threshold, shipCost: shipCost, grand: total + shipCost, eu: eu, empty: count === 0 };
+    return { lines: lines, count: count, total: total, option: option, quote: quote, empty: count === 0 };
   }
   function countLabel(n) { return plural(n, T.article, T.articles); }
 
@@ -668,13 +669,14 @@
 
   // ── Rendu : panier (colonne sur ordinateur, barre + feuille ailleurs) ──
   function shipMsg(d) {
-    if (!(d.threshold > 0)) return tr(T.shipAlways);
-    if (d.empty) return tr(T.shipFrom).replace('{X}', priceShort(d.threshold));
-    var left = d.threshold - d.total;
-    if (left > 0) return tr(T.shipLeft).replace('{X}', price(left));
-    return tr(T.shipDone);
+    if (d.empty) return '';
+    return d.option ? SDDevis.method(d.option) : SDDevis.status(d.quote);
   }
-  function pctOf(d) { return d.threshold > 0 ? Math.min(100, (d.total / d.threshold) * 100).toFixed(1) : '100'; }
+  function pctOf(d) {
+    var threshold = d.option?.seuilFrancoMinor;
+    if (!(threshold > 0)) return '0';
+    return Math.min(100, d.option.subtotalMinor / threshold * 100).toFixed(1);
+  }
 
   function cartLinesHTML(lines) {
     return lines.map(function (l) {
@@ -691,12 +693,13 @@
   }
 
   function totalsHTML(d) {
-    var ship = d.shipCost === 0 ? '<span class="c3-free">' + esc(tr(T.shipFree)) + '</span>' : esc(price(d.shipCost));
-    var euTxt = tr(T.shipEu).replace('{C}', price(d.eu.cost)).replace('{T}', priceShort(d.eu.threshold));
-    return '<div class="c3-trow"><span class="c3-tl">' + esc(tr(T.subtotal)) + '</span><span class="c3-tv">' + esc(price(d.total)) + '</span></div>' +
-      '<div class="c3-trow"><span class="c3-tl">' + esc(tr(T.shipLine)) + '</span><span class="c3-tv">' + ship + '</span></div>' +
-      '<div class="c3-subtotal"><span>' + esc(tr(T.grandTotal)) + '</span><span class="c3-total">' + esc(price(d.grand)) + '</span></div>' +
-      '<p class="c3-eu">' + esc(euTxt) + '</p>';
+    var option = d.option;
+    var subtotal = option ? SDDevis.amount(option.subtotalMinor) : price(d.total);
+    var delivery = option ? SDDevis.amount(option.shippingMinor) : '—';
+    var grand = option ? SDDevis.amount(option.totalMinor) : '—';
+    return '<div class="c3-trow"><span class="c3-tl">' + esc(tr(T.subtotal)) + '</span><span class="c3-tv">' + esc(subtotal) + '</span></div>' +
+      '<div class="c3-trow"><span class="c3-tl">' + esc(_sdT('Livraison', 'Shipping', 'Frakt')) + '</span><span class="c3-tv">' + esc(delivery) + '</span></div>' +
+      '<div class="c3-subtotal"><span>' + esc(tr(T.grandTotal)) + '</span><span class="c3-total">' + esc(grand) + '</span></div>';
   }
   function orderHTML(d) {
     return d.empty

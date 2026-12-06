@@ -593,6 +593,9 @@ header.shrunk { box-shadow: 0 4px 24px rgba(27,33,24,0.15); background: var(--wa
   box-shadow: 0 -4px 24px rgba(0,0,0,0.2);
   padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
 }
+.sticky-atc:has(.sticky-atc-devis:not([hidden])) { flex-wrap: wrap; row-gap: 4px; }
+.sticky-atc-devis { flex: 0 0 100%; font-size: 13px; text-align: right; }
+.sticky-atc-devis[hidden] { display: none; }
 /* Masquée, la barre sort aussi de la tabulation (visibility) */
 .sticky-atc.visible { transform: translateY(0); visibility: visible; transition: transform 0.35s cubic-bezier(0.4,0,0.2,1), visibility 0s; }
 /* Affichée, elle réserve sa hauteur : la fin du pied de page reste lisible */
