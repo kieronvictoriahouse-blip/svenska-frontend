@@ -78,6 +78,41 @@
     return purpose === 'audience' || purpose === 'publicite' ? choice[purpose] : null;
   };
   window.SD_ADS = { id: ADS_DESTINATION ? ADS_ID : '', purchaseLabel: ADS_DESTINATION ? PURCHASE_LABEL : '' };
+
+  /* Mesure anonyme des paniers (exemptée de consentement, voir app.js) :
+     ce n'est pas un accord mais un droit d'opposition, ouvert par défaut.
+     Le signal Global Privacy Control du navigateur vaut opposition. */
+  var OPPOSITION_KEY = 'sd_mesure_opposition_v1';
+  function gpc() { try { return navigator.globalPrivacyControl === true; } catch (e) { return false; } }
+  window.sdMesureOpposee = function () {
+    try { return gpc() || localStorage.getItem(OPPOSITION_KEY) === '1'; } catch (e) { return true; }
+  };
+  window.sdMesureOpposer = function (oppose) {
+    try {
+      if (oppose) localStorage.setItem(OPPOSITION_KEY, '1');
+      else localStorage.removeItem(OPPOSITION_KEY);
+    } catch (e) {}
+    window.dispatchEvent(new CustomEvent('sd:mesure-opposition', { detail: window.sdMesureOpposee() }));
+    majBoutonsOpposition();
+  };
+  // Boutons de la politique de confidentialité (data-sd-mesure-opposition).
+  function majBoutonsOpposition() {
+    try {
+      var opposee = window.sdMesureOpposee();
+      Array.prototype.forEach.call(document.querySelectorAll('[data-sd-mesure-opposition]'), function (b) {
+        b.textContent = gpc() ? 'Votre navigateur s’y oppose déjà (signal Global Privacy Control)'
+          : opposee ? 'Vous vous y êtes opposé : ne plus m’y opposer' : 'Je m’oppose à cette mesure';
+        b.setAttribute('aria-pressed', opposee ? 'true' : 'false');
+        b.disabled = gpc();
+      });
+    } catch (e) {}
+  }
+  document.addEventListener('click', function (event) {
+    var b = event.target && event.target.closest && event.target.closest('[data-sd-mesure-opposition]');
+    if (b && !gpc()) window.sdMesureOpposer(!window.sdMesureOpposee());
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', majBoutonsOpposition);
+  else majBoutonsOpposition();
   window.dataLayer = window.dataLayer || [];
 
   function enqueue() {
@@ -359,19 +394,25 @@
       title: 'Cookies',
       description: 'Avec votre accord, Google Analytics mesure l’utilisation du site et nous suivons le contenu de votre panier en cours, sans lien avec votre identité. Vous pouvez choisir séparément les cookies publicitaires, utilisés pour mesurer les annonces et les personnaliser lorsque les services publicitaires sont activés. Modifiez votre choix via « Cookies » en bas de page.',
       accept: 'Tout accepter', refuse: 'Tout refuser', details: 'En savoir plus', customise: 'Personnaliser',
-      save: 'Enregistrer mes choix', audience: 'Mesure d’audience (Google Analytics, paniers en cours)', ads: 'Publicité (Google Ads si activé)'
+      save: 'Enregistrer mes choix', audience: 'Mesure d’audience (Google Analytics, paniers en cours)', ads: 'Publicité (Google Ads si activé)',
+      mesure: 'Sans accord, nous comptons les paniers de façon anonyme (statistiques de la boutique, sans lien avec vous ni avec votre commande).',
+      opposer: 'Je m’y oppose', reprendre: 'Ne plus m’y opposer', gpc: 'Votre navigateur s’y oppose (Global Privacy Control).'
     },
     en: {
       title: 'Cookies',
       description: 'With your permission, Google Analytics measures how the site is used and we follow the contents of your current basket, without linking it to you. You can make a separate choice about cookies for measuring and personalising ads when advertising services are enabled. Change your choice using “Cookies” at the bottom of the page.',
       accept: 'Accept all', refuse: 'Decline all', details: 'Learn more', customise: 'Customise',
-      save: 'Save my choices', audience: 'Analytics (Google Analytics, current baskets)', ads: 'Advertising (Google Ads if enabled)'
+      save: 'Save my choices', audience: 'Analytics (Google Analytics, current baskets)', ads: 'Advertising (Google Ads if enabled)',
+      mesure: 'Without your permission, we only count baskets anonymously (shop statistics, not linked to you or your order).',
+      opposer: 'I object', reprendre: 'Stop objecting', gpc: 'Your browser objects (Global Privacy Control).'
     },
     sv: {
       title: 'Cookies',
       description: 'Med ditt samtycke mäter Google Analytics hur webbplatsen används och vi följer innehållet i din pågående kundvagn, utan koppling till dig. Du kan välja separat om kakor får användas för att mäta och anpassa annonser när annonstjänsterna är aktiverade. Ändra ditt val via ”Cookies” längst ner på sidan.',
       accept: 'Acceptera alla', refuse: 'Avböj alla', details: 'Läs mer', customise: 'Anpassa',
-      save: 'Spara mina val', audience: 'Besöksstatistik (Google Analytics, pågående kundvagnar)', ads: 'Annonsering (Google Ads om aktiverat)'
+      save: 'Spara mina val', audience: 'Besöksstatistik (Google Analytics, pågående kundvagnar)', ads: 'Annonsering (Google Ads om aktiverat)',
+      mesure: 'Utan ditt samtycke räknar vi bara kundvagnar anonymt (butiksstatistik, utan koppling till dig eller din beställning).',
+      opposer: 'Jag motsätter mig', reprendre: 'Sluta motsätta mig', gpc: 'Din webbläsare motsätter sig (Global Privacy Control).'
     }
   };
 
@@ -394,6 +435,7 @@
       + '#sd-consent .sdc-options{border:0;padding:0;margin:0 0 14px;}'
       + '#sd-consent .sdc-options label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;}'
       + '#sd-consent .sdc-preferences{background:none;border:0;text-decoration:underline;padding:8px 0;min-height:44px;cursor:pointer;color:inherit;font:inherit;}'
+      + '#sd-consent .sdc-note{font-size:13px;line-height:1.5;}'
       + '#sd-consent a{color:inherit;text-decoration:underline;text-underline-offset:2px;}'
       + '#sd-consent .sdc-actions{display:flex;gap:10px;flex-wrap:wrap;}'
       + '#sd-consent .sdc-btn{flex:1 1 140px;min-height:44px;padding:12px 16px;background:var(--midnight,#1B2118);color:var(--snow,#fff);border:1px solid var(--midnight,#1B2118);border-radius:1px;font-family:var(--font-ui,sans-serif);font-size:12px;letter-spacing:2px;text-transform:uppercase;cursor:pointer;}'
@@ -412,7 +454,10 @@
         ? '<fieldset class="sdc-options" aria-labelledby="sd-consent-t">' +
           '<label><input id="sdc-audience" type="checkbox"' + (draft.audience ? ' checked' : '') + '> ' + t.audience + '</label>' +
           '<label><input id="sdc-ads" type="checkbox"' + (draft.publicite ? ' checked' : '') + '> ' + t.ads + '</label>' +
-          '<button type="button" class="sdc-btn" data-c="save">' + t.save + '</button></fieldset>'
+          '<button type="button" class="sdc-btn" data-c="save">' + t.save + '</button></fieldset>' +
+          '<p class="sdc-text sdc-note">' + t.mesure + ' ' + (gpc() ? t.gpc
+            : '<button type="button" class="sdc-preferences" data-c="opposition" aria-pressed="' + (window.sdMesureOpposee() ? 'true' : 'false') + '">'
+              + (window.sdMesureOpposee() ? t.reprendre : t.opposer) + '</button>') + '</p>'
         : '') +
       '<div class="sdc-actions">' +
         '<button type="button" class="sdc-btn" data-c="denied">' + t.refuse + '</button>' +
@@ -435,6 +480,13 @@
         if (action === 'customise') {
           render(el, { audience: allowed('audience'), publicite: allowed('publicite') });
           el.querySelector('#sdc-audience').focus();
+        } else if (action === 'opposition') {
+          // Droit d'opposition, distinct des accords : enregistré tout de suite, cases inchangées.
+          var cases = { audience: el.querySelector('#sdc-audience').checked, publicite: el.querySelector('#sdc-ads').checked };
+          window.sdMesureOpposer(!window.sdMesureOpposee());
+          render(el, cases);
+          var bouton = el.querySelector('[data-c=opposition]');
+          if (bouton) bouton.focus();
         } else if (action === 'save') {
           save(el.querySelector('#sdc-audience').checked ? 'granted' : 'denied',
             el.querySelector('#sdc-ads').checked ? 'granted' : 'denied');
