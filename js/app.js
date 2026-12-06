@@ -198,16 +198,44 @@ function loadSekRate(){if(SD_SITE.currency!=='EUR')return;if(_sekRate>0){if(LANG
 const SD_CART_REVISION_KEY = 'sd_cart_revision';
 const SD_CHECKOUT_RETURN_KEY = 'sd_checkout_return_v1';
 const SD_CHECKOUT_ATTEMPT_KEY = 'sd_conversion_checkout_v1';
+const SD_OPERATIONAL_CART_KEY = 'sd_conversion_cart_v1';
+let sdCartRegistrationInFlight = null;
 function sdNewCartRevision() {
   return window.crypto && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
 }
-function saveCart() {
+function saveCart(createdByCustomer = false) {
   try {
+    const hadCart = Object.values(_sdLSGet('sd_cart', {})).some(qty => qty > 0);
     localStorage.setItem(SD_CART_REVISION_KEY, sdNewCartRevision());
     localStorage.setItem('sd_cart', JSON.stringify(cart));
-    if (!Object.values(cart).some(qty => qty > 0)) localStorage.removeItem(SD_CHECKOUT_ATTEMPT_KEY);
+    window.dispatchEvent(new Event('sd:panier-modifie'));
+    if (!Object.values(cart).some(qty => qty > 0)) {
+      localStorage.removeItem(SD_CHECKOUT_ATTEMPT_KEY);
+      localStorage.removeItem(SD_OPERATIONAL_CART_KEY);
+      return;
+    }
+    if (createdByCustomer && !hadCart && SD_SITE.conversionCartRegistration === true &&
+        typeof window.crypto?.randomUUID === 'function' && !_sdLSGet(SD_OPERATIONAL_CART_KEY, null)) {
+      localStorage.setItem(SD_OPERATIONAL_CART_KEY, JSON.stringify({ id: crypto.randomUUID(), pending: true }));
+    }
+    sdRegisterOperationalCart();
   } catch (e) {}
+}
+function sdRegisterOperationalCart() {
+  const record = _sdLSGet(SD_OPERATIONAL_CART_KEY, null);
+  if (SD_SITE.conversionCartRegistration !== true || !record?.pending || !record.id || sdCartRegistrationInFlight === record.id) return;
+  sdCartRegistrationInFlight = record.id;
+  sdFetch(SD_SITE.api + '/api/panier/enregistrement', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cartId: record.id }),
+    signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(6000) : undefined,
+  }).then(response => {
+    if (response.status === 204 && _sdLSGet(SD_OPERATIONAL_CART_KEY, null)?.id === record.id) {
+      localStorage.setItem(SD_OPERATIONAL_CART_KEY, JSON.stringify({ id: record.id, pending: false }));
+    }
+  }).catch(() => {}).finally(() => {
+    if (sdCartRegistrationInFlight === record.id) sdCartRegistrationInFlight = null;
+  });
 }
 function sdCheckoutAttempt(snapshot) {
   if (!snapshot?.revision || typeof window.crypto?.randomUUID !== 'function') return null;
@@ -216,7 +244,7 @@ function sdCheckoutAttempt(snapshot) {
     if (active?.cartId && active?.id && active.revision === snapshot.revision) return active;
     const attempt = {
       id: crypto.randomUUID(),
-      cartId: active?.cartId || crypto.randomUUID(),
+      cartId: active?.cartId || _sdLSGet(SD_OPERATIONAL_CART_KEY, null)?.id || crypto.randomUUID(),
       revision: snapshot.revision,
     };
     localStorage.setItem(SD_CHECKOUT_ATTEMPT_KEY, JSON.stringify(attempt));
@@ -269,6 +297,7 @@ function sdClearPaidCheckoutCart(orderId) {
     localStorage.removeItem('sd_cart_products');
     localStorage.removeItem('sd_cart_sid');
     localStorage.removeItem(SD_CHECKOUT_ATTEMPT_KEY);
+    localStorage.removeItem(SD_OPERATIONAL_CART_KEY);
     if (snapshot.referral === localStorage.getItem('sd_parrain')) localStorage.removeItem('sd_parrain');
     if (snapshot.state === sessionStorage.getItem('sd_checkout_state_v1')) sessionStorage.removeItem('sd_checkout_state_v1');
     if (snapshot.recovery === sessionStorage.getItem('sd_reprise')) sessionStorage.removeItem('sd_reprise');
@@ -291,6 +320,7 @@ window.addEventListener('storage',function(e){
   if(typeof updateCartBadge==='function')updateCartBadge();
   if(typeof renderCartDrawer==='function')renderCartDrawer();
   if(typeof renderCartPageFull==='function')renderCartPageFull();
+  window.dispatchEvent(new Event('sd:panier-modifie'));
 });
 function saveLang(l){try{localStorage.setItem('sd_lang',l);}catch(e){}}
 // ─── Tracking publicitaire : Meta Pixel + e-commerce GA4 (pour lancer des pubs mesurées) ───
@@ -499,7 +529,7 @@ function addToCart(id, qty = 1, variant = null, { drawer = true, fullQuantity = 
     return 0;
   }
   cart[key] = (cart[key] || 0) + add;
-  saveCart();
+  saveCart(true);
   updateCartBadge();
   if (p) {
     try {

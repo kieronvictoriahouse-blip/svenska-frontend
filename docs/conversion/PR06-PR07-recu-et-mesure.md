@@ -1,0 +1,21 @@
+# PR06 et PR07C · Mesures d’achat et lien de reçu
+
+## Reçu sans compte
+
+Le lien transactionnel utilise le fragment `#order_id=<id>&order_view=r.<expiration>.<signature>`. Il donne accès au reçu payé et, en recette autorisée, à son raccourci de réachat. Le navigateur retire le fragment avant les requêtes. Il transmet le jeton à l’API du reçu en en-tête `Authorization`, avec une politique de référent vide. La page conserve la preuve dans l’état de son entrée d’historique pour autoriser son rechargement. Le lien garde sa validité 90 jours après la date de paiement utilisée à l’émission. Le paiement rejoué réutilise la même date source. Consulter le reçu durable ne modifie aucun article du panier.
+
+Pour une recette isolée, utiliser `CONVERSION_DURABLE_RECEIPT=true`, `CONVERSION_ORDER_VIEW_SECRET` (au moins 32 caractères, dédiée à la recette), une destination de courrier de test et `SD_SITE.conversionReorder=true` dans le contexte Playwright. Le lien est lié à une commande et au domaine de signature du reçu. Le retour Stripe conserve son jeton court et sa compatibilité. Le chemin de reçu historique continue de fonctionner comme auparavant.
+
+## Achat consenti
+
+La vitrine ne demande que les finalités déjà autorisées au moment d’ouvrir un retour Stripe court, selon les destinations configurées. Elle revérifie le choix avant chaque demande et avant chaque émission. Un reçu durable ou ancien ne demande aucune mesure d’achat. Pour une commande réglée et une demande autorisée par le jeton court, la réponse ajoute uniquement les pseudonymes demandés. Audience et publicité utilisent des clés, domaines de signature et marqueurs navigateur distincts. Aucun numéro de commande ou jeton opérationnel ne part vers une destination de mesure.
+
+Pour la recette, renseigner `CONVERSION_RECEIPT_MEASUREMENT=true`, `CONVERSION_AUDIENCE_PURCHASE_SECRET` et, pour la branche publicitaire simulée, `CONVERSION_ADS_PURCHASE_SECRET`. Les clés doivent avoir au moins 32 caractères et différer entre elles et de la clé de reçu. Injecter `SD_SITE.conversionReceiptMeasurement=true` dans Playwright, avec un consentement synthétique. La destination Google Ads demeure vide dans le script embarqué. Le test unitaire l’émule localement. Le navigateur de recette bloque les connexions externes.
+
+Les identifiants sont stables par commande et par destination. La vitrine mémorise uniquement le pseudonyme d’une mesure acceptée par la façade pour huit jours. Elle coordonne l’envoi entre onglets via Web Locks lorsque disponible et retire les marqueurs de la seule finalité révoquée. La vérification navigateur prouve le dépôt dans la façade locale. Une confirmation de collecte ou de déduplication chez une destination externe exige sa recette autorisée. La valeur d’audience est le montant payé sur le reçu hors port. Le reçu ne fournit pas de ventilation fiscale par ligne exploitable par la vitrine. Le rapprochement comptable et la contribution suivent les données opérationnelles. [Événement purchase, référence Google](https://developers.google.com/analytics/devguides/collection/ga4/reference/events#purchase).
+
+## Tests et repli
+
+Les tests navigateur couvrent les onglets concurrents, le rechargement, le consentement tardif, l’usage du lien durable, le maintien du panier et la sortie du secret de l’URL. Les tests de route couvrent la durée, la portée, la signature, les états payés, les droits du lien court et la séparation des clés et des réponses. Le test de consentement simule les deux destinations et vérifie leur retrait sélectif.
+
+Les flags de recette et les secrets restent absents de la configuration de la vitrine en production à ce stade. Le repli de la mesure coupe son flag et laisse les opérations de paiement intactes. L’arrêt du parcours de réachat peut masquer son CTA sans retirer l’accès au reçu. La désactivation de `CONVERSION_DURABLE_RECEIPT` coupe aussi les liens durables déjà émis. Conserver sa validation pendant la fenêtre en cours si seul le raccourci doit être retiré. Avant l’envoi réel, vérifier le rendu chez le prestataire de courrier et l’absence de réécriture du lien de reçu dans un circuit de suivi des clics. L’envoi réel requiert l’accord prévu au plan. [Suivi des liens chez Resend](https://resend.com/blog/introducing-custom-tracking-domain).

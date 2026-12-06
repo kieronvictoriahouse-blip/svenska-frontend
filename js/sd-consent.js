@@ -30,6 +30,9 @@
   var LEGACY_KEY = 'sd_consent_v1';
   var MAX_AGE = 1000 * 60 * 60 * 24 * 182;
   var MAX_TIMEOUT = 2147483647;
+  var PURCHASE_AGE = 8 * 24 * 60 * 60 * 1000;
+  var PURCHASE_KEYS = { audience: 'sd_purchases_audience_v1', publicite: 'sd_purchases_publicite_v1' };
+  var purchasesInDocument = { audience: new Set(), publicite: new Set() };
   var AUDIENCE_EVENTS = ['page_view', 'view_item', 'add_to_cart', 'remove_from_cart', 'view_cart',
     'begin_checkout', 'add_shipping_info', 'purchase'];
   var DENIED = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' };
@@ -114,7 +117,7 @@
     var audience = AUDIENCE_EVENTS.indexOf(event) !== -1;
     var ads = event === 'conversion' && ADS_DESTINATION && params.send_to === ADS_DESTINATION;
     if (audience ? !allowed('audience') || !GA4_ID : !ads || !allowed('publicite')) return false;
-    // La page de reçu actuelle a des identifiants opérationnels. Le futur émetteur devra les remplacer.
+    // Un achat utilise exclusivement l’identifiant propre à sa destination.
     var transactionId = typeof params.transaction_id === 'string' ? params.transaction_id : '';
     if (event === 'purchase' && !/^sd_a_[\da-f]{32}$/.test(transactionId)) return false;
     if (ads && !/^sd_m_[\da-f]{32}$/.test(transactionId)) return false;
@@ -135,6 +138,72 @@
       enqueue('event', event, data);
     }
     return true;
+  };
+
+
+  window.sdReceiptPurchasePurposes = function () {
+    if (window.SD_SITE?.conversionReceiptMeasurement !== true) return [];
+    var purposes = [];
+    if (GA4_ID && allowed('audience')) purposes.push('audience');
+    if (ADS_DESTINATION && allowed('publicite')) purposes.push('publicite');
+    return purposes;
+  };
+
+  function sendReceiptPurchase(purpose, event, parameters) {
+    var id = parameters.transaction_id;
+    var deliver = function () {
+      if (!window.sdReceiptPurchasePurposes().includes(purpose) || purchasesInDocument[purpose].has(id)) return;
+      var now = Date.now();
+      var key = PURCHASE_KEYS[purpose];
+      var seen = {};
+      try {
+        var stored = JSON.parse(localStorage.getItem(key) || '{}');
+        Object.entries(stored).forEach(function (entry) {
+          if (/^sd_[am]_[\da-f]{32}$/.test(entry[0]) && Number.isSafeInteger(entry[1]) && entry[1] > now) {
+            seen[entry[0]] = entry[1];
+          }
+        });
+      } catch (e) {}
+      if (seen[id] || !window.gtag('event', event, parameters)) return;
+      purchasesInDocument[purpose].add(id);
+      seen[id] = now + PURCHASE_AGE;
+      try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) {}
+    };
+    if (window.navigator?.locks && typeof window.navigator.locks.request === 'function') {
+      return window.navigator.locks.request('sd-purchase-' + purpose, deliver).catch(deliver);
+    }
+    deliver();
+    return Promise.resolve();
+  }
+
+  window.sdRecordReceiptPurchase = function (order, requested) {
+    var ids = order?.purchase_measurement;
+    if (!ids || order.total == null || !Array.isArray(requested)) return Promise.resolve();
+    var currency = String(order.currency || window.SD_SITE?.currency || '').toUpperCase();
+    var shipping = Number(order.shipping || 0);
+    var total = Number(order.total);
+    if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(total) || !Number.isFinite(shipping)
+        || shipping < 0 || total < shipping) return Promise.resolve();
+    var precision = new Intl.NumberFormat('en', { style: 'currency', currency: currency }).resolvedOptions().maximumFractionDigits;
+    var value = Number((total - shipping).toFixed(precision));
+    var pending = [];
+    if (requested.includes('audience') && /^sd_a_[\da-f]{32}$/.test(ids.audience || '')) {
+      var lines = [];
+      try { lines = typeof order.lines === 'string' ? JSON.parse(order.lines) : order.lines; } catch (e) {}
+      var items = (Array.isArray(lines) ? lines : []).filter(function (line) {
+        return line && /^[\da-f-]{36}$/i.test(line.product_id || '')
+          && Number.isSafeInteger(line.qty) && line.qty > 0 && Number(line.price) > 0;
+      }).map(function (line) { return { item_id: line.product_id, quantity: line.qty }; });
+      pending.push(sendReceiptPurchase('audience', 'purchase', {
+        transaction_id: ids.audience, value: value, shipping: shipping, currency: currency, items: items,
+      }));
+    }
+    if (requested.includes('publicite') && /^sd_m_[\da-f]{32}$/.test(ids.publicite || '')) {
+      pending.push(sendReceiptPurchase('publicite', 'conversion', {
+        transaction_id: ids.publicite, value: value, currency: currency, send_to: ADS_DESTINATION,
+      }));
+    }
+    return Promise.all(pending);
   };
 
   function configure(purpose, id, params) {
@@ -199,6 +268,11 @@
   }
 
   function clearDeniedCookies() {
+    Object.keys(PURCHASE_KEYS).forEach(function (purpose) {
+      if (allowed(purpose)) return;
+      purchasesInDocument[purpose].clear();
+      try { localStorage.removeItem(PURCHASE_KEYS[purpose]); } catch (e) {}
+    });
     try {
       var host = location.hostname, parts = host.split('.'), domains = ['', host];
       for (var i = 1; i < parts.length - 1; i++) domains.push('.' + parts.slice(i).join('.'));

@@ -1,4 +1,7 @@
 let confirmedQuote = null;
+let demandeOffresPanier = null;
+let piloteApplique = null;
+const cleArticleOffre = ligne => String(ligne.id) + (ligne.variant ? '_' + ligne.variant : '');
 let displayedQuote = null;
 
 /* Réglages de la vitrine (SD_SITE, posé par app.js). Swedish Cravings :
@@ -387,6 +390,130 @@ function checkoutDevisContext(body) {
   return JSON.stringify([body, window._custEmail || '', window._selectedRelay?.id, window._reprise]);
 }
 
+function offresPanier(devis, quote) {
+  const root = document.getElementById('sd-cart-offers');
+  const pilote = document.getElementById('sd-cart-pilot');
+  const moteur = window.SDRecommandations;
+  const paramsPilote = SD_SITE.conversionPilotFixture;
+  const permitted = moteur && SD_SITE.conversionOffers === true && quote?.quote_id && quote?.selected?.status === 'firm';
+  const piloteActif = permitted && Boolean(paramsPilote?.jeton && paramsPilote?.preuve) &&
+    ['localhost', '127.0.0.1'].includes(location.hostname);
+  if (pilote) pilote.hidden = !piloteActif;
+  const key = permitted ? quote.quote_id + ':' + JSON.stringify(devis) : null;
+  if (!root || demandeOffresPanier?.key === key) return;
+  demandeOffresPanier?.controller.abort();
+  root.replaceChildren();
+  root.hidden = true;
+  demandeOffresPanier = null;
+  if (!key) return;
+  const demand = { key, controller: new AbortController() };
+  demandeOffresPanier = demand;
+  const estCourant = () => demandeOffresPanier === demand;
+  const options = { api: SD_SITE.api, boutique: SD_SITE.id, devis, quoteId: quote.quote_id,
+    signal: demand.controller.signal, estCourant };
+
+  if (piloteActif && pilote) {
+    const bouton = pilote.querySelector('#sd-cart-pilot-run');
+    const appliquer = pilote.querySelector('#sd-cart-pilot-apply');
+    const resultat = pilote.querySelector('[role=status]');
+    resultat.textContent = '';
+    appliquer.hidden = true;
+    bouton.onclick = async () => {
+      if (!estCourant()) return;
+      bouton.disabled = true;
+      try {
+        const tentative = sdCheckoutAttempt(sdCheckoutCartSnapshot());
+        if (!tentative) return;
+        const fixture = { ...options, ...paramsPilote, cartId: tentative.cartId, choixRecette: true };
+        const groupe = await moteur.pilote({ ...fixture, phase: 'affecter' });
+        if (!estCourant() || !groupe) return;
+        if (groupe.bras === 'temoin') { resultat.textContent = 'Groupe témoin'; return; }
+        demand.reservationId ||= crypto.randomUUID();
+        const offre = await moteur.pilote({ ...fixture, phase: 'reserver', reservationId: demand.reservationId });
+        if (estCourant()) resultat.textContent = offre?.etat === 'reserve_en_recette'
+          ? 'Offre fictive réservée · ' + SDDevis.amount(offre.offre.totalMinor) : 'Aucune offre disponible';
+        if (estCourant() && offre?.etat === 'reserve_en_recette' && offre.version &&
+            offre.offre.remiseMinor > 0 && offre.offre.totalMinor === quote.selected.totalMinor - offre.offre.remiseMinor) {
+          appliquer.hidden = false;
+          appliquer.onclick = () => {
+            if (!estCourant()) return;
+            piloteApplique = {
+              quoteId: quote.quote_id, choix: { reservationId: demand.reservationId, version: offre.version, quoteId: quote.quote_id },
+              discount: offre.offre.remiseMinor, total: offre.offre.totalMinor,
+            };
+            const snap = sdCheckoutCartSnapshot();
+            if (snap) sdCloseCheckoutAttempt(sdCheckoutAttempt(snap));
+            appliquer.hidden = true;
+            resultat.textContent = 'Offre de recette appliquée';
+            renderCartPageFull();
+          };
+        }
+      } finally { bouton.disabled = false; }
+    };
+  }
+
+  void moteur.charger(options).then(offres => {
+    if (!estCourant()) return;
+    const labels = lignes => lignes.map(ligne => {
+      const produit = _sdFindProd(ligne.id);
+      const name = produit?.name?.[LANG] || produit?.name?.fr;
+      return name ? ligne.quantity + ' × ' + name + (ligne.variant ? ' · ' + ligne.variant : '') : null;
+    });
+    const titre = offre => {
+      const ajout = labels(offre.ajouter), retrait = labels(offre.retirer);
+      if (ajout.includes(null) || retrait.includes(null)) return '';
+      return retrait.length ? _sdT('Remplacer ', 'Replace ', 'Ersätt ') + retrait.join(', ')
+        + _sdT(' par ', ' with ', ' med ') + ajout.join(', ') : _sdT('Ajouter ', 'Add ', 'Lägg till ') + ajout.join(', ');
+    };
+    moteur.afficher(root, offres, {
+      titre, estCourant, formaterPrix: SDDevis.amount,
+      action: _sdT('Vérifier cette option', 'Check this option', 'Kontrollera detta alternativ'),
+      choisir: offre => appliquerOffrePanier(offre, devis, estCourant),
+    });
+  });
+}
+
+async function appliquerOffrePanier(offre, devis, estCourant) {
+  if (!estCourant() || offre.devise !== SD_SITE.currency) return;
+  const avant = JSON.stringify(cart);
+  const cadeaux = devis.items.filter(ligne => ligne.gift);
+  const items = new Map(devis.items.filter(ligne => !ligne.gift).map(ligne => [cleArticleOffre(ligne), { ...ligne }]));
+  for (const [lignes, direction] of [[offre.retirer, -1], [offre.ajouter, 1]]) {
+    for (const ligne of lignes) {
+      if (!/^[a-z0-9-]+$/i.test(ligne.id) || !Number.isSafeInteger(ligne.quantity) || ligne.quantity < 1) return;
+      const cle = cleArticleOffre(ligne);
+      const quantite = (items.get(cle)?.quantity || 0) + direction * ligne.quantity;
+      if (quantite < 0 || quantite > 999) return;
+      if (!quantite) items.delete(cle);
+      else items.set(cle, { ...ligne, quantity: quantite });
+    }
+  }
+  try {
+    const res = await sdFetch(SD_SITE.api + '/api/panier/devis', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...devis, items: Array.from(items.values()).concat(cadeaux) }),
+      signal: window.AbortSignal?.timeout?.(7000),
+    });
+    const nouveau = await res.json();
+    if (!estCourant() || avant !== JSON.stringify(cart)) return;
+    if (!res.ok || nouveau.currency !== offre.devise || nouveau.selected?.status !== 'firm' ||
+        nouveau.selected.totalMinor !== offre.totalLivreMinor || nouveau.selected.mode !== devis.delivery_mode) {
+      throw new Error('Offre modifiée');
+    }
+    cart = Object.fromEntries(Array.from(items, ([cle, ligne]) => [cle, ligne.quantity]));
+    saveCart();
+    updateCartBadge();
+    renderCartDrawer();
+    renderCartPageFull();
+  } catch {
+    if (!estCourant()) return;
+    demandeOffresPanier = null;
+    SDDevis.retry('checkout');
+    _showPayError(_sdT('Cette option a changé. Votre panier est conservé.',
+      'This option has changed. Your cart is saved.', 'Detta alternativ har ändrats. Din kundvagn är sparad.'));
+  }
+}
+
 function checkoutDevisPayload(option, currency) {
   if (!option || typeof option.mode !== 'string' || typeof option.pays !== 'string' ||
       currency !== String(SD_SITE.currency || 'EUR').toUpperCase()) return null;
@@ -453,6 +580,7 @@ function _renderCartPage() {
   if (entries.length === 0) {
     displayedQuote = null;
     confirmedQuote = null;
+    offresPanier(null, null);
     SDDevis.watch('checkout', { items: [] }, renderCartPageFull);
     if (typeof sdAfficherPrecommande === 'function') sdAfficherPrecommande(null);
     root.innerHTML = `
@@ -509,7 +637,13 @@ function _renderCartPage() {
     return;
   }
   const quoteResponse = quoteState?.response;
-  const option = confirmedQuote?.payload || quoteResponse?.selected || null;
+  offresPanier(quoteBody, confirmedQuote ? null : quoteResponse);
+  if (piloteApplique && piloteApplique.quoteId !== quoteResponse?.quote_id) piloteApplique = null;
+  const normal = quoteResponse?.selected || null;
+  const avecPilote = piloteApplique && normal ? {
+    ...normal, discountMinor: normal.discountMinor + piloteApplique.discount, totalMinor: piloteApplique.total,
+  } : null;
+  const option = confirmedQuote?.payload || avecPilote || normal;
   const payload = checkoutDevisPayload(option, confirmedQuote?.payload.currency || quoteResponse?.currency);
   displayedQuote = payload ? { payload, key: JSON.stringify(quoteBody), context: confirmedQuote?.context || null } : null;
 
@@ -1134,6 +1268,7 @@ async function doCheckout() {
 
   // Proceed to Stripe checkout — Stripe collecte email/nom/téléphone/adresse
   const checkoutCart = typeof sdCheckoutCartSnapshot === 'function' ? sdCheckoutCartSnapshot() : null;
+  if (typeof sdRegisterOperationalCart === 'function') sdRegisterOperationalCart();
   const suitTentative = SD_SITE.conversionCheckoutAttempts === true;
   const attempt = suitTentative ? sdCheckoutAttempt(checkoutCart) : null;
   if (suitTentative && !attempt) {
@@ -1159,6 +1294,7 @@ async function doCheckout() {
         // Les montants affichés doivent correspondre au nouveau calcul avant Stripe.
         devis_accepte: quote.payload,
         ...(attempt ? { checkout_attempt: attempt } : {}),
+        ...(attempt && piloteApplique ? { conversion_pilot: piloteApplique.choix } : {}),
         customer_note: (window._orderNote || '').trim() || null,
         ...(window._deliveryMode === 'mondial_relay' && window._selectedRelay ? {
           relay_point_id: window._selectedRelay.id,
@@ -1211,10 +1347,37 @@ async function doCheckout() {
       clearRefusedPromo(data.reason, data.min_order);
       renderCartPageFull();
       document.getElementById('promo-input')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    } else if (data.code === 'CHECKOUT_PILOT_UNAVAILABLE') {
+      piloteApplique = null;
+      SDDevis.retry('checkout');
+      _showPayError(_sdT('L’offre de recette est indisponible. Vérifiez le nouveau devis.', 'The test offer is unavailable. Check the latest quote.', 'Testerbjudandet är inte tillgängligt. Kontrollera det nya priset.'));
+    } else if (attempt && data.code === 'CHECKOUT_STOCK_CONFLICT') {
+      sdCloseCheckoutAttempt(attempt);
+      SDDevis.retry('checkout');
+      _showPayError(_sdT('Un article a été réservé entre-temps. Vérifiez le panier et choisissez une autre quantité ou un autre article.', 'An item has just been reserved. Review the cart and choose another quantity or item.', 'En vara har precis reserverats. Kontrollera kundvagnen och välj ett annat antal eller en annan vara.'));
     } else if (attempt && data.code === 'CHECKOUT_ATTEMPT_CLOSED') {
       sdCloseCheckoutAttempt(attempt);
       _showPayError(_sdT('La session précédente est terminée. Vérifiez le panier avant de réessayer.', 'The previous session has ended. Review your cart before trying again.', 'Den förra sessionen har avslutats. Kontrollera kundvagnen innan du försöker igen.'));
-    } else if (attempt && /^CHECKOUT_(ACTIVE|ATTEMPT_CHANGED|ALREADY_PAID|RECONCILIATION_REQUIRED)$/.test(data.code || '')) {
+    } else if (attempt && data.code === 'CHECKOUT_ALREADY_PAID') {
+      _showPayError(_sdT('Ce panier a déjà été payé. Confirmez si vous souhaitez créer un autre panier avec les articles affichés.',
+        'This cart has already been paid. Confirm if you want to start another cart with the items shown.',
+        'Den här kundvagnen är redan betald. Bekräfta om du vill skapa en ny med varorna som visas.'));
+      const restart = document.getElementById('sd-new-cart-after-payment');
+      if (restart) {
+        restart.hidden = false;
+        restart.textContent = _sdT('Créer un nouveau panier', 'Start a new cart', 'Skapa en ny kundvagn');
+        restart.onclick = () => {
+          restart.hidden = true;
+          localStorage.removeItem(SD_CHECKOUT_ATTEMPT_KEY);
+          localStorage.removeItem(SD_OPERATIONAL_CART_KEY);
+          if (SD_SITE.conversionCartRegistration === true && typeof crypto?.randomUUID === 'function') {
+            localStorage.setItem(SD_OPERATIONAL_CART_KEY, JSON.stringify({ id: crypto.randomUUID(), pending: true }));
+          }
+          saveCart();
+          _showPayError('');
+        };
+      }
+    } else if (attempt && /^CHECKOUT_(ACTIVE|ATTEMPT_CHANGED|RECONCILIATION_REQUIRED)$/.test(data.code || '')) {
       _showPayError(_sdT('Un paiement a déjà été ouvert pour ce panier. Vérifiez son statut avant de réessayer.', 'A payment has already started for this cart. Check its status before trying again.', 'En betalning har redan påbörjats för den här kundvagnen. Kontrollera statusen innan du försöker igen.'));
     } else if (data.code === 'RELAY_POINT_REQUIRED') {
       window._relayErr = true;

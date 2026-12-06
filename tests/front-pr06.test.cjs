@@ -13,7 +13,7 @@ const MAX_AGE = 182 * 24 * 60 * 60 * 1000;
 const AUDIENCE_RECEIPT = 'sd_a_' + '1'.repeat(32);
 const ADS_RECEIPT = 'sd_m_' + '2'.repeat(32);
 
-function start({ choices = {}, ads = false, cookies = '' } = {}) {
+function start({ choices = {}, ads = false, cookies = '', receiptMeasurement = false } = {}) {
   const elements = new Map();
   const storage = new Map(Object.entries(choices));
   const scripts = [];
@@ -78,6 +78,7 @@ function start({ choices = {}, ads = false, cookies = '' } = {}) {
     set: value => deletedCookies.push(value.split('=')[0])
   });
   const window = new EventTarget();
+  window.SD_SITE = { currency: 'EUR', conversionReceiptMeasurement: receiptMeasurement };
   for (const event of ['sd:consent', 'sd:consent-purposes']) {
     window.addEventListener(event, e => reports.push([event, JSON.parse(JSON.stringify(e.detail))]));
   }
@@ -263,4 +264,26 @@ test('PR06 réglages au clavier, synchronisation entre onglets et expiration', (
   r.advance(MAX_AGE);
   assert.equal(r.window.sdConsent('audience'), null);
   assert.ok(r.document.getElementById('sd-consent'));
+});
+
+test('PR06 déduplique chaque destination consentie et efface uniquement ses marqueurs au retrait', async () => {
+  const r = start({ ads: true, receiptMeasurement: true });
+  const order = {
+    total: 17, shipping: 5, lines: [], purchase_measurement: { audience: AUDIENCE_RECEIPT, publicite: ADS_RECEIPT },
+  };
+  r.choose(true, false);
+  assert.deepEqual(Array.from(r.window.sdReceiptPurchasePurposes()), ['audience']);
+  await r.window.sdRecordReceiptPurchase(order, ['audience', 'publicite']);
+  await r.window.sdRecordReceiptPurchase(order, ['audience', 'publicite']);
+  r.choose(true, true);
+  assert.deepEqual(Array.from(r.window.sdReceiptPurchasePurposes()), ['audience', 'publicite']);
+  await r.window.sdRecordReceiptPurchase(order, ['audience', 'publicite']);
+  const purchases = () => r.entries().filter(entry => ['purchase', 'conversion'].includes(entry[1]));
+  assert.deepEqual(purchases().map(entry => entry[2].transaction_id), [AUDIENCE_RECEIPT, ADS_RECEIPT]);
+  assert.equal(r.storage.has('sd_purchases_audience_v1'), true);
+  assert.equal(r.storage.has('sd_purchases_publicite_v1'), true);
+  r.choose(false, true);
+  assert.deepEqual(purchases().map(entry => entry[2].transaction_id), [ADS_RECEIPT]);
+  assert.equal(r.storage.has('sd_purchases_audience_v1'), false);
+  assert.equal(r.storage.has('sd_purchases_publicite_v1'), true);
 });

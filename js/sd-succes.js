@@ -225,7 +225,10 @@ initPage('');
 (async function () {
   var view = history.state && history.state.orderView;
   var orderId = view ? view.id : new URLSearchParams(location.search).get('order_id');
+  var durableView = !!view && view.token.startsWith('r.');
   var options = view ? { headers: { Authorization: 'Bearer ' + view.token }, credentials: 'omit' } : undefined;
+  var priorConsent = view && !durableView && window.sdReceiptPurchasePurposes ? window.sdReceiptPurchasePurposes() : [];
+  var requested = [];
   if (!orderId) { _scState = 'error'; _scRender(); return; }
   _scState = 'loading'; _scRender();
 
@@ -234,6 +237,12 @@ initPage('');
   for (var attempt = 0; attempt < 8; attempt++) {
     if (attempt > 0) await new Promise(function (r) { setTimeout(r, 1500); });
     try {
+      if (options && priorConsent.length) {
+        const currentConsent = window.sdReceiptPurchasePurposes();
+        requested = priorConsent.filter(purpose => currentConsent.includes(purpose));
+        if (requested.length) options.headers['X-SD-Purchase-Purposes'] = requested.join(',');
+        else delete options.headers['X-SD-Purchase-Purposes'];
+      }
       /* Repli sur fetch si un ancien app.js est encore en cache : sinon l'erreur,
          avalée par le catch, tuerait le récapitulatif et la conversion « achat ». */
       var res = await (window.sdFetch || fetch)(((window.SD_SITE && SD_SITE.api) || SD_API_URL) + '/api/orders/' + encodeURIComponent(orderId) + '/public', options);
@@ -249,15 +258,11 @@ initPage('');
   if (!order) { _scState = 'error'; _scRender(); return; }
   _scOrder = order;
   _scState = PAID.includes(order.status) ? 'ok' : FAILED.includes(order.status) ? 'failed' : 'pending';
-  if (_scState === 'ok' && typeof sdClearPaidCheckoutCart === 'function') sdClearPaidCheckoutCart(orderId);
+  if (_scState === 'ok' && !durableView && typeof sdClearPaidCheckoutCart === 'function') sdClearPaidCheckoutCart(orderId);
   _scRender();
 
-  // Conversion « achat » (GA4 + Google Ads + Meta) : une seule fois par commande payée, même si la page est rechargée
-  var _tk = 'sd_purch_' + orderId, _seen = false;
-  try { _seen = !!localStorage.getItem(_tk); } catch (e) {}
-  if (order.status === 'paid' && !_seen && !window._sdPurchSent) {
-    window._sdPurchSent = true;
-    try { localStorage.setItem(_tk, '1'); } catch (e) {}
-    if (typeof sdTrackPurchase === 'function') sdTrackPurchase(order);
+  try { localStorage.removeItem('sd_purch_' + orderId); } catch (e) {}
+  if (_scState === 'ok' && requested.length && typeof window.sdRecordReceiptPurchase === 'function') {
+    await window.sdRecordReceiptPurchase(order, requested);
   }
 }());

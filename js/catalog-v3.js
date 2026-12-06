@@ -366,7 +366,7 @@
     }
     var n = (cart[key] || 0) + d;
     if (n <= 0) delete cart[key]; else cart[key] = n;
-    if (typeof saveCart === 'function') saveCart();
+    if (typeof saveCart === 'function') saveCart(d > 0);
     if (d > 0 && raw) snapshot(raw);
     if (typeof updateCartBadge === 'function') updateCartBadge();
     if (typeof renderCartDrawer === 'function') renderCartDrawer();
