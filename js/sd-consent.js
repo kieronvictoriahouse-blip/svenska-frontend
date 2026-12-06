@@ -133,7 +133,7 @@
     var st = document.createElement('style');
     st.id = 'sd-consent-style';
     st.textContent =
-      '#sd-consent{position:fixed;left:16px;right:16px;bottom:16px;z-index:10000;max-width:560px;margin:0 auto;background:var(--warm-white,#FEFCF7);color:var(--midnight,#1B2118);border:1px solid var(--linen,#DDD3BE);border-radius:2px;box-shadow:var(--shadow-lg,0 16px 56px rgba(27,33,24,.16));padding:20px 20px 18px;font-family:var(--font-body,Georgia,serif);font-size:15px;line-height:1.55;}'
+      '#sd-consent{position:fixed;left:16px;right:16px;bottom:calc(16px + var(--sd-pay-bar-offset,0px));max-height:calc(100vh - var(--sd-pay-bar-offset,0px) - 32px);overflow:auto;z-index:10000;max-width:560px;margin:0 auto;background:var(--warm-white,#FEFCF7);color:var(--midnight,#1B2118);border:1px solid var(--linen,#DDD3BE);border-radius:2px;box-shadow:var(--shadow-lg,0 16px 56px rgba(27,33,24,.16));padding:20px 20px 18px;font-family:var(--font-body,Georgia,serif);font-size:15px;line-height:1.55;}'
       + '#sd-consent .sdc-title{font-family:var(--font-ui,sans-serif);font-size:11px;font-weight:600;letter-spacing:2px;text-transform:uppercase;margin:0 0 8px;}'
       + '#sd-consent .sdc-text{margin:0 0 14px;}'
       + '#sd-consent .sdc-cur{margin:-6px 0 12px;font-size:14px;color:var(--dust,#55614F);}'
@@ -142,7 +142,7 @@
       + '#sd-consent .sdc-btn{flex:1 1 140px;min-height:44px;padding:12px 16px;background:var(--midnight,#1B2118);color:var(--snow,#fff);border:1px solid var(--midnight,#1B2118);border-radius:1px;font-family:var(--font-ui,sans-serif);font-size:12px;letter-spacing:2px;text-transform:uppercase;cursor:pointer;}'
       + '#sd-consent .sdc-btn:hover{background:var(--slate,#3A4636);}'
       + '#sd-consent :focus-visible{outline:2px solid var(--lingon,#4E6651);outline-offset:3px;}'
-      + '@media(max-width:480px){#sd-consent{left:8px;right:8px;bottom:8px;padding:16px 16px 14px;font-size:14px;line-height:1.5;}}';
+      + '@media(max-width:480px){#sd-consent{left:8px;right:8px;bottom:calc(8px + var(--sd-pay-bar-offset,0px));max-height:calc(100dvh - var(--sd-pay-bar-offset,0px) - 16px);padding:16px 16px 14px;font-size:14px;line-height:1.5;}}';
     (document.head || document.documentElement).appendChild(st);
   }
 

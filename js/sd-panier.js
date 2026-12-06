@@ -37,9 +37,44 @@ window._relayCarrierName = window._relayCarrierName || _ckSaved.carrier || '';
 window._relayPriceTE = window._relayPriceTE ?? null;
 window._orderNote = window._orderNote || _ckSaved.note || '';
 if (!window._promoInput && _ckSaved.promo) window._promoInput = _ckSaved.promo;
+let _relayRequest = null;
+let _relayResultKey = null;
+
+function cancelRelayRequest() {
+  const request = _relayRequest;
+  _relayRequest = null;
+  if (request?.controller) request.controller.abort();
+}
+
+function setRelayCountry(country) {
+  cancelRelayRequest();
+  _relayResultKey = null;
+  window._relayCountry = country;
+  window._relayPoints = null;
+  window._selectedRelay = null;
+  window._relaySearchCp = '';
+  window._relayErrMsg = '';
+  window._relayInputError = '';
+  window._relayCarrierName = '';
+  window._relayPriceTE = null;
+  _saveCheckoutState();
+  renderCartPageFull();
+}
+
 function setDeliveryMode(mode) {
   window._deliveryMode = mode;
-  if (mode !== 'mondial_relay') { window._selectedRelay = null; window._relayPoints = null; window._relaySearchCp = ''; window._relayCountry = _SD_PAYS; window._relayCarrierName = ''; window._relayPriceTE = null; }
+  if (mode !== 'mondial_relay') {
+    cancelRelayRequest();
+    _relayResultKey = null;
+    window._selectedRelay = null;
+    window._relayPoints = null;
+    window._relaySearchCp = '';
+    window._relayCountry = _SD_PAYS;
+    window._relayCarrierName = '';
+    window._relayPriceTE = null;
+    window._relayErrMsg = '';
+    window._relayInputError = '';
+  }
   window._relayErr = false;
   _saveCheckoutState();
   if (mode === 'pickup' && typeof sdTrackShippingInfo === 'function') sdTrackShippingInfo('pickup');
@@ -63,11 +98,27 @@ function _relayHoursText(p) {
   return groupes.map(g => noms[g.deb] + (g.fin > g.deb ? '–' + noms[g.fin] : '') + ' ' + g.pl).join(' · ');
 }
 
-/* Code postal : en France, la recherche part seule au 5e chiffre */
-function _relayCpInput(v) {
-  window._relaySearchCp = v;
-  const cp = (v || '').trim();
-  if ((window._relayCountry || 'FR') === 'FR' && /^\d{5}$/.test(cp) && cp !== window._relayLastSearch) searchRelayPoints(cp);
+function normalizeRelayPostalCode(value) {
+  return String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
+}
+
+/* Code postal : en France, la recherche part seule au 5e chiffre. */
+function _relayCpInput(value) {
+  const cp = normalizeRelayPostalCode(value);
+  const old = normalizeRelayPostalCode(window._relaySearchCp);
+  window._relaySearchCp = value;
+  if (cp === old) return;
+  const hasResults = !!(window._relayPoints || window._relayErrMsg || window._relayInputError);
+  cancelRelayRequest();
+  _relayResultKey = null;
+  window._relayPoints = null;
+  window._relayErrMsg = '';
+  window._relayInputError = '';
+  if ((window._relayCountry || _SD_PAYS) === 'FR' && /^\d{5}$/.test(cp)) {
+    searchRelayPoints(cp);
+  } else if (hasResults) {
+    renderCartPageFull();
+  }
 }
 
 const _TRUST_CHK = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 4.5 6.5 11.5 3 8"/></svg>';
@@ -187,8 +238,32 @@ function onLangChange() { if (window._cartPageReady) renderCartPageFull(); }
 initPage('');
 document.body.classList.add('page-panier');
 
-/* Case « nouveautés » : décochée par défaut (consentement), mémorisée si cochée. */
-window._optin = (function () { try { return localStorage.getItem('sd_optin') === '1'; } catch (e) { return false; } })();
+/* Le choix d'inscription vaut pour l'adresse de cet écran uniquement. */
+let newsletterOptInEmail = '';
+try { localStorage.removeItem('sd_optin'); } catch (e) {}
+
+function setNewsletterOptIn(input) {
+  const field = document.getElementById('checkout-email-input');
+  const email = (field?.value || '').trim();
+  if (input.checked && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    input.checked = false;
+    field?.focus();
+  }
+  newsletterOptInEmail = input.checked ? email.toLowerCase() : '';
+}
+
+function updateCheckoutEmail(input) {
+  window._custEmail = input.value.trim();
+  if (newsletterOptInEmail !== window._custEmail.toLowerCase()) {
+    newsletterOptInEmail = '';
+    const optIn = document.getElementById('checkout-optin');
+    if (optIn) optIn.checked = false;
+  }
+  input.style.borderColor = '';
+  input.removeAttribute('aria-invalid');
+  const error = document.getElementById('checkout-email-err');
+  if (error) error.textContent = '';
+}
 
 /* Email du panier : pré-rempli avec la dernière saisie, sinon le compte. */
 window._custEmail = window._custEmail || (function () {
@@ -405,6 +480,16 @@ function _updatePayBar() {
   if (amt) amt.textContent = window._lastTotal != null ? fmtPrice(window._lastTotal) : '';
   const btn = document.getElementById('pay-bar-btn');
   if (btn) { btn.textContent = window._payInFlight ? '…' : _payBarLabel(); btn.disabled = !!window._payInFlight; }
+  const syncPlacement = () => {
+    const visible = !bar.classList.contains('is-hidden') && bar.offsetHeight > 0;
+    bar.setAttribute('aria-hidden', String(!visible));
+    if (btn) btn.tabIndex = visible ? 0 : -1;
+    document.documentElement.style.setProperty('--sd-pay-bar-offset', visible ? bar.offsetHeight + 'px' : '0px');
+  };
+  if (!window._payResizeObs && 'ResizeObserver' in window) {
+    window._payResizeObs = new ResizeObserver(syncPlacement);
+    window._payResizeObs.observe(bar);
+  }
   const realBtn = document.querySelector('.cart-page-summary .btn-pay');
   if (window._payObs) window._payObs.disconnect();
   window._payBtnVisible = false;
@@ -412,10 +497,12 @@ function _updatePayBar() {
     window._payObs = new IntersectionObserver(function (es) {
       window._payBtnVisible = es[0].isIntersecting;
       bar.classList.toggle('is-hidden', !hasItems || window._payBtnVisible);
+      syncPlacement();
     }, { threshold: 0.4 });
     window._payObs.observe(realBtn);
   }
   bar.classList.toggle('is-hidden', !hasItems || window._payBtnVisible);
+  syncPlacement();
 }
 
 function _renderCartPage() {
@@ -599,7 +686,9 @@ function _renderCartPage() {
         + (L==='en'?'Change pickup point':L==='sv'?'Byt utlämningsställe':'Changer de point relais') + '</button></div>';
     }
     let listHtml = '';
-    if (window._relayPoints === 'loading') {
+    if (window._relayInputError) {
+      listHtml = '<div id="relay-input-error" class="relay-status err" role="alert">' + esc(window._relayInputError) + '</div>';
+    } else if (window._relayPoints === 'loading') {
       listHtml = '<div class="relay-status" role="status">'+(L==='en'?'Searching for pickup points…':L==='sv'?'Söker utlämningsställen…':'Recherche des points relais…')+'</div>';
     } else if (window._relayErrMsg) {
       listHtml = '<div class="relay-status err" role="alert">'+esc(window._relayErrMsg)+' <button type="button" class="relay-retry" onclick="searchRelayPoints(window._relaySearchCp)">'+(L==='en'?'Try again':L==='sv'?'Försök igen':'Réessayer')+'</button></div>';
@@ -622,7 +711,7 @@ function _renderCartPage() {
        (lib/shipping.ts). Libellés dans la langue du visiteur. */
     const PAYS = { FR:['France','France','Frankrike'], ES:['Espagne','Spain','Spanien'], PT:['Portugal','Portugal','Portugal'], BE:['Belgique','Belgium','Belgien'], LU:['Luxembourg','Luxembourg','Luxemburg'], NL:['Pays-Bas','Netherlands','Nederländerna'], DE:['Allemagne','Germany','Tyskland'], IT:['Italie','Italy','Italien'], SE:['Suède','Sweden','Sverige'] };
     const li = L==='en' ? 1 : L==='sv' ? 2 : 0;
-    const countrySelect = '<select id="relay-country-select" class="ck-input relay-country" aria-label="'+(L==='en'?'Country':L==='sv'?'Land':'Pays')+'" onchange="window._relayCountry=this.value;window._relayPoints=null;window._selectedRelay=null;window._relaySearchCp=\'\';window._relayErrMsg=\'\';window._relayLastSearch=\'\';_saveCheckoutState();renderCartPageFull();">'
+    const countrySelect = '<select id="relay-country-select" class="ck-input relay-country" aria-label="'+(L==='en'?'Country':L==='sv'?'Land':'Pays')+'" onchange="setRelayCountry(this.value)">'
       + Object.keys(PAYS).map(c => '<option value="'+c+'"'+(window._relayCountry===c?' selected':'')+'>'+PAYS[c][li]+'</option>').join('')
       + '</select>';
     const relayErrHtml = (window._relayErr && !sel)
@@ -632,7 +721,7 @@ function _renderCartPage() {
       + relayErrHtml
       +'<div class="relay-search-row">'
       + countrySelect
-      +'<input id="relay-cp-input" class="ck-input relay-cp-input" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="10" aria-label="'+cpPlaceholder+'" placeholder="'+cpPlaceholder+'" value="'+esc(window._relaySearchCp||'')+'" oninput="_relayCpInput(this.value)" onkeydown="if(event.key===\'Enter\')searchRelayPoints(this.value)">'
+      +'<input id="relay-cp-input" class="ck-input relay-cp-input" type="text" inputmode="'+((window._relayCountry || _SD_PAYS)==='FR'?'numeric':'text')+'" autocomplete="postal-code" maxlength="10" aria-label="'+cpPlaceholder+'"'+(window._relayInputError?' aria-invalid="true" aria-describedby="relay-input-error"':'')+' placeholder="'+cpPlaceholder+'" value="'+esc(window._relaySearchCp||'')+'" oninput="_relayCpInput(this.value)" onkeydown="if(event.key===\'Enter\')searchRelayPoints(this.value)">'
       +'<button type="button" class="relay-search-btn" onclick="searchRelayPoints(document.getElementById(\'relay-cp-input\')?.value||\'\')">'+ searchTxt+'</button>'
       +'</div>'
       +listHtml
@@ -818,10 +907,10 @@ function _renderCartPage() {
         ${LANG==='sv' && SD_SITE.currency==='EUR' ? '<p class="eur-note">Du betalar i euro (EUR). Beloppet i kronor är ungefärligt: din bank räknar om det.</p>' : ''}
         <div class="checkout-email">
           <label class="ck-label" for="checkout-email-input">${LANG==='sv'?'Din e-postadress':LANG==='en'?'Your email':'Votre email'}</label>
-          <input id="checkout-email-input" class="ck-input" type="email" autocomplete="email" inputmode="email" required aria-describedby="checkout-email-help checkout-email-err" value="${_sdAttr(window._custEmail||'')}" oninput="window._custEmail=this.value.trim();try{localStorage.setItem('sd_checkout_email',window._custEmail)}catch(e){};this.style.borderColor='';this.removeAttribute('aria-invalid');var er=document.getElementById('checkout-email-err');if(er)er.textContent='';" onchange="_revaliderCodePromo()" placeholder="${LANG==='sv'?'namn@exempel.se':LANG==='en'?'name@example.com':'prenom@exemple.fr'}">
+          <input id="checkout-email-input" class="ck-input" type="email" autocomplete="email" inputmode="email" required aria-describedby="checkout-email-help checkout-email-err" value="${_sdAttr(window._custEmail||'')}" oninput="updateCheckoutEmail(this)" onchange="_revaliderCodePromo()" placeholder="${LANG==='sv'?'namn@exempel.se':LANG==='en'?'name@example.com':'prenom@exemple.fr'}">
           <div id="checkout-email-err" role="alert" style="font-family:var(--font-body);font-size:14px;color:#8E2A20;margin-top:6px;"></div>
           <p id="checkout-email-help" style="font-family:var(--font-body);font-size:13px;line-height:1.5;color:var(--dust);margin:6px 0 16px;">${LANG==='sv'?'För din orderbekräftelse.':LANG==='en'?'For your order confirmation.':'Pour votre confirmation de commande.'}</p>
-          <label class="ck-optin"><input type="checkbox" id="checkout-optin"${window._optin?' checked':''} onchange="window._optin=this.checked;try{localStorage.setItem('sd_optin',this.checked?'1':'0')}catch(e){}"> <span>${LANG==='sv'?'Jag vill få nyheter och erbjudanden (ungefär ett mejl i veckan, avsluta med ett klick).':LANG==='en'?'Send me new arrivals and offers (about one email a week, unsubscribe in one click).':'Je veux recevoir les nouveautés et offres (environ un e-mail par semaine, désinscription en un clic).'}</span></label>
+          <label class="ck-optin"><input type="checkbox" id="checkout-optin"${newsletterOptInEmail && newsletterOptInEmail === (window._custEmail || '').toLowerCase()?' checked':''} onchange="setNewsletterOptIn(this)"> <span>${LANG==='sv'?'Jag vill få nyheter och erbjudanden (ungefär ett mejl i veckan, avsluta med ett klick).':LANG==='en'?'Send me new arrivals and offers (about one email a week, unsubscribe in one click).':'Je veux recevoir les nouveautés et offres (environ un e-mail par semaine, désinscription en un clic).'}</span></label>
         </div>
         <details class="order-note"${_noteOpen?' open':''} ontoggle="window._noteOpen=this.open">
           <summary>${LANG==='sv'?'Lägg till en kommentar':LANG==='en'?'Add a note to your order':'Ajouter une note à la commande'}</summary>
@@ -836,7 +925,6 @@ function _renderCartPage() {
           <span>${LANG==='sv'?'Säker betalning via Stripe':LANG==='en'?'Secure payment via Stripe':'Paiement sécurisé via Stripe'}</span>
         </div>
         <div class="pay-methods" aria-label="${LANG==='sv'?'Godkända betalsätt':LANG==='en'?'Accepted payment methods':'Moyens de paiement acceptés'}">${sdPayLogos('pay-m')}</div>
-        <div style="text-align:center;font-family:var(--font-body);font-size:13px;color:var(--dust);margin-top:10px;">${LANG==='sv'?'Betala i 3 eller 4 delar med Klarna eller Scalapay (enligt villkor) vid betalningen.':LANG==='en'?'Pay in 3 or 4 instalments with Klarna or Scalapay (subject to eligibility) at checkout.':'Paiement en 3 ou 4 fois avec Klarna ou Scalapay (selon éligibilité), proposé à l’étape du paiement.'}</div>
         <ul class="trust-list">
           <li>${_TRUST_CHK}${window._deliveryMode==='pickup'?(LANG==='sv'?'Upphämtning efter överenskommelse':LANG==='en'?'Pickup by appointment':'Retrait sur rendez-vous'):(LANG==='sv'?'Skickas inom 1–2 arbetsdagar':LANG==='en'?'Ships within 1–2 working days':'Expédié sous 24 à 48 h ouvrées')}</li>
           <li>${_TRUST_CHK}${LANG==='sv'?'Äkta svenska produkter':LANG==='en'?'Authentic Swedish products':'Produits suédois authentiques'}</li>
@@ -983,42 +1071,76 @@ async function applyPromoCode() {
   }
 }
 
-async function searchRelayPoints(cp) {
-  if (!cp || cp.trim().length < 4) return;
-  window._relaySearchCp = cp.trim();
-  window._relayLastSearch = cp.trim();
+async function searchRelayPoints(value) {
+  const cp = normalizeRelayPostalCode(value);
+  const pays = window._relayCountry || _SD_PAYS;
+  const lang = LANG || 'fr';
+  const valid = pays === 'FR' ? /^\d{5}$/.test(cp) : /^[A-Z0-9][A-Z0-9 -]{2,8}[A-Z0-9]$/.test(cp);
+  if (!valid) {
+    cancelRelayRequest();
+    _relayResultKey = null;
+    window._relayPoints = null;
+    window._relayErrMsg = '';
+    window._relayInputError = pays === 'FR'
+      ? { fr: 'Saisissez un code postal à 5 chiffres.', en: 'Enter a 5-digit postal code.', sv: 'Ange ett femsiffrigt postnummer.' }[lang]
+      : { fr: 'Vérifiez le code postal saisi.', en: 'Check the postal code you entered.', sv: 'Kontrollera postnumret du angav.' }[lang];
+    renderCartPageFull();
+    document.getElementById('relay-cp-input')?.focus({ preventScroll: true });
+    return;
+  }
+
+  const key = [pays, cp, lang].join(':');
+  if (_relayRequest?.key === key || _relayResultKey === key) return;
+  cancelRelayRequest();
+  _relayResultKey = null;
+  const request = { key, controller: typeof AbortController === 'function' ? new AbortController() : null };
+  _relayRequest = request;
+  window._relaySearchCp = cp;
   window._relayPoints = 'loading';
   window._relayErrMsg = '';
-  window._relayChanging = true;   // l'ancien point reste valable tant qu'aucun autre n'est choisi
+  window._relayInputError = '';
+  window._relayChanging = true; // Le point déjà choisi reste valable tant qu'il n'est pas remplacé.
   _saveCheckoutState();
   renderCartPageFull();
-  const L = LANG || 'fr';
-  const BASE = SD_SITE.api || window.SD_API_URL || 'https://admin.swedishcravings.fr';
-  const pays = window._relayCountry || _SD_PAYS;
+
+  const base = SD_SITE.api || window.SD_API_URL || 'https://admin.swedishcravings.fr';
+  const query = new URLSearchParams({ cp, country: pays, lang });
+  let timer;
   try {
-    /* Le panier n'interrogeait que Mondial Relay : il ne pouvait donc
-       proposer que ses points, meme la ou un autre transporteur est
-       moins cher — Shop2Shop est a 6,59 EUR vers l'Italie contre 7,88,
-       et il est le seul a desservir la Suede. La route ci-dessous
-       demande a UGO le transporteur le moins cher du pays, puis ne
-       renvoie que SES points : un point relais appartient a un
-       transporteur, le choix du point est donc celui du transporteur. */
-    var res = await sdFetch(BASE + '/api/logspher/relay-points?cp=' + encodeURIComponent(cp.trim()) + '&country=' + encodeURIComponent(pays) + '&lang=' + encodeURIComponent(L));
-    var data = res.ok ? await res.json() : null;
-    if (!data) throw new Error('HTTP ' + res.status);
-    var pts = Array.isArray(data) ? data : (data.points || []);
-    window._relayPoints = pts;
-    /* Service du transporteur indisponible : on le dit, avec « Réessayer »,
-       au lieu de laisser croire qu'il n'y a aucun point près de chez lui. */
-    window._relayErrMsg = (!pts.length && data.erreur) ? String(data.erreur) : '';
+    const read = async () => {
+      const res = await sdFetch(base + '/api/logspher/relay-points?' + query, {
+        signal: request.controller?.signal,
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    };
+    const timeout = new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        if (request.controller) request.controller.abort();
+        reject(new Error('Pickup point search timed out'));
+      }, 12000);
+    });
+    const data = await Promise.race([read(), timeout]);
+    if (_relayRequest !== request) return;
+    if (!data || typeof data !== 'object') throw new Error('Invalid pickup point response');
+    const points = Array.isArray(data) ? data : (Array.isArray(data.points) ? data.points : []);
+    window._relayPoints = points;
+    window._relayErrMsg = (!points.length && data.erreur) ? String(data.erreur) : '';
     window._relayCarrierName = data.carrier_name || '';
     window._relayPriceTE = data.price_te != null ? data.price_te : null;
-  } catch(e) {
+    if (!window._relayErrMsg) _relayResultKey = key;
+  } catch (e) {
+    if (_relayRequest !== request) return;
     window._relayPoints = [];
-    window._relayErrMsg = L==='en' ? 'Pickup points could not be loaded.' : L==='sv' ? 'Utlämningsställena kunde inte laddas.' : 'Les points relais n’ont pas pu être chargés.';
+    window._relayErrMsg = lang === 'en' ? 'Pickup points could not be loaded.' : lang === 'sv' ? 'Utlämningsställena kunde inte laddas.' : 'Les points relais n’ont pas pu être chargés.';
+  } finally {
+    clearTimeout(timer);
+    if (_relayRequest === request) {
+      _relayRequest = null;
+      _saveCheckoutState();
+      renderCartPageFull();
+    }
   }
-  _saveCheckoutState();
-  renderCartPageFull();
 }
 
 function selectRelay(i) {
@@ -1112,6 +1234,7 @@ async function doCheckout() {
   if (typeof sdTrackBeginCheckout === 'function') sdTrackBeginCheckout();
 
   // Proceed to Stripe checkout — Stripe collecte email/nom/téléphone/adresse
+  const checkoutCart = typeof sdCheckoutCartSnapshot === 'function' ? sdCheckoutCartSnapshot() : null;
   _setPayBusy(true);
   try {
     const res = await sdFetch(BASE + '/api/checkout', {
@@ -1124,9 +1247,7 @@ async function doCheckout() {
         customer_email: _email,
         lang: LANG,
         // Case « nouveautés » cochée : inscription à la newsletter au paiement.
-        newsletter_optin: !!window._optin,
-        // Paniers en cours : rattache le panier suivi en direct à sa commande.
-        panier_sid: (function () { try { return localStorage.getItem('sd_cart_sid'); } catch (e) { return null; } })(),
+        newsletter_optin: newsletterOptInEmail === _email.toLowerCase(),
         // Arrivée par un email de relance : le serveur y retrouve le cadeau éventuel.
         ...(window._reprise ? { reprise: window._reprise } : {}),
         promo_code: window._appliedPromo?.code || null,
@@ -1143,13 +1264,11 @@ async function doCheckout() {
       }),
     });
     const data = await res.json().catch(() => ({}));
-    if (data.url) {
-      // Repère : on part vers Stripe. Si le client revient ici sans avoir
-      // payé (cancel_url = panier), app.js proposera l'aide WhatsApp Victoria.
+    if (res.ok && data.url) {
+      // Un retour annulé peut encore afficher l'aide. Un retour payé doit
+      // correspondre à la version du panier envoyée avant cet appel.
       try { sessionStorage.setItem('sd_from_stripe', '1'); } catch (e) {}
-      // Le panier suivi est désormais celui de cette commande : un panier
-      // rempli ensuite (retour sans payer, nouvel achat) part sous un nouvel identifiant.
-      try { localStorage.removeItem('sd_cart_sid'); } catch (e) {}
+      if (typeof sdRememberCheckoutCart === 'function') sdRememberCheckoutCart(data.order_id, checkoutCart);
       window.location.href = data.url;
       return;                              // le bouton reste « … » jusqu'au départ
     }

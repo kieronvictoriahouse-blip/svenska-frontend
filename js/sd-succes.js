@@ -5,6 +5,11 @@
    09/09/2026). Ne JAMAIS redéclarer LANG au niveau global d'une page. */
 const T_SUCCESS = {
   title:    { fr: 'Commande <em>confirmée</em>', en: 'Order <em>confirmed</em>', sv: 'Beställningen är <em>bekräftad</em>' },
+  titleUnknown: { fr: 'Paiement à <em>vérifier</em>', en: 'Check your <em>payment</em>', sv: 'Kontrollera din <em>betalning</em>' },
+  titleFailed: { fr: 'Paiement non <em>confirmé</em>', en: 'Payment not <em>confirmed</em>', sv: 'Betalningen är inte <em>bekräftad</em>' },
+  subFailed: { fr: 'Votre panier est conservé. Vous pouvez retourner au panier pour réessayer.', en: 'Your cart is saved. You can return to it to try again.', sv: 'Din kundvagn är sparad. Du kan gå tillbaka till den och försöka igen.' },
+  subUnknown: { fr: 'Le statut de cette commande est indisponible pour le moment. Votre panier est conservé.', en: 'Your order status is unavailable right now. Your cart is saved.', sv: 'Orderstatusen går inte att kontrollera just nu. Din kundvagn är sparad.' },
+  backToCart: { fr: 'Revenir au panier', en: 'Return to cart', sv: 'Tillbaka till kundvagnen' },
   titlePending: { fr: 'Paiement en cours de <em>confirmation</em>', en: 'Payment being <em>confirmed</em>', sv: 'Betalningen <em>bekräftas</em>' },
   sub:      { fr: 'Merci pour votre commande ! Un e-mail de confirmation arrive dans quelques minutes.', en: 'Thank you for your order! A confirmation email is on its way.', sv: 'Tack för din beställning! Ett bekräftelsemejl kommer inom några minuter.' },
   /* Rien ne prévient le client quand la commande est prête : on ne promet
@@ -24,7 +29,7 @@ const T_SUCCESS = {
   track:    { fr: 'Suivre ma commande', en: 'Track my order', sv: 'Följ min beställning' },
   next:     { fr: 'Et maintenant ?', en: 'What happens next?', sv: 'Vad händer nu?' },
   loading:  { fr: 'Chargement de votre commande…', en: 'Loading your order…', sv: 'Laddar din beställning…' },
-  noRecap:  { fr: 'Le récapitulatif ne peut pas s’afficher ici pour le moment : vous le retrouverez dans l’e-mail de confirmation.', en: 'The summary cannot be shown here right now: you will find it in your confirmation email.', sv: 'Sammanfattningen kan inte visas här just nu: du hittar den i bekräftelsemejlet.' },
+  noRecap:  { fr: 'Si vous avez déjà payé, vérifiez l’e-mail de confirmation avant de réessayer.', en: 'If you have already paid, check your confirmation email before trying again.', sv: 'Om du redan har betalat, kontrollera bekräftelsemejlet innan du försöker igen.' },
   stepsRelay: {
     fr: ['Un e-mail de confirmation récapitule votre commande et son numéro.', 'Nous préparons et expédions votre colis sous 24 à 48 h ouvrées.', 'Dès l’expédition, vous recevez le numéro de suivi par e-mail. Le transporteur vous prévient quand le colis arrive au point relais.'],
     en: ['A confirmation email sums up your order and its number.', 'We pack and ship your parcel within 24 to 48 working hours.', 'As soon as it ships, you receive the tracking number by email. The carrier lets you know when the parcel reaches the pickup point.'],
@@ -35,14 +40,11 @@ const T_SUCCESS = {
     en: ['A confirmation email sums up your order and its number.', 'We prepare your order with care.', 'We contact you to arrange a pickup time at our workshop in Étoile-sur-Rhône (Drôme).'],
     sv: ['Ett bekräftelsemejl sammanfattar din beställning och dess nummer.', 'Vi förbereder din beställning omsorgsfullt.', 'Vi kontaktar dig för att boka en tid för upphämtning i vår ateljé i Étoile-sur-Rhône (Drôme).']
   },
-  stepsAny: {
-    fr: ['Un e-mail de confirmation récapitule votre commande et son numéro.', 'Point relais : colis expédié sous 24 à 48 h ouvrées, numéro de suivi envoyé par e-mail.', 'Retrait à l’atelier : nous vous contactons pour convenir du créneau.'],
-    en: ['A confirmation email sums up your order and its number.', 'Pickup point: parcel shipped within 24 to 48 working hours, tracking number sent by email.', 'Workshop pickup: we contact you to arrange a time.'],
-    sv: ['Ett bekräftelsemejl sammanfattar din beställning och dess nummer.', 'Utlämningsställe: paketet skickas inom 24–48 timmar (vardagar), spårningsnumret skickas via e-post.', 'Upphämtning i ateljén: vi kontaktar dig för att boka en tid.']
-  }
+
 };
 const PAID = ['paid', 'confirmed', 'preparing', 'partial', 'shipped', 'delivered'];
-var _scOrder = null, _scState = 'none';   // none | loading | ok | pending | error
+const FAILED = ['cancelled', 'failed', 'expired', 'payment_failed', 'abandoned'];
+var _scOrder = null, _scState = 'loading';
 function _t(o) { return o[LANG] || o.fr; }
 /* Montants de la commande : affichés dans la devise où elle a été réglée, quelle que soit la langue.
    Euro : format historique inchangé. Autre devise (autre vitrine) : Intl. */
@@ -55,15 +57,26 @@ function _esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').repl
 
 function _scRender() {
   var o = _scOrder, pickup = !!(o && o.delivery_mode === 'pickup');
-  document.getElementById('sc-title').innerHTML = _t(_scState === 'pending' ? T_SUCCESS.titlePending : T_SUCCESS.title);
-  document.getElementById('sc-sub').textContent = _t(_scState === 'pending' ? T_SUCCESS.subPending : (pickup ? T_SUCCESS.subPickup : T_SUCCESS.sub));
+  const copy = {
+    loading: [T_SUCCESS.titlePending, T_SUCCESS.loading],
+    pending: [T_SUCCESS.titlePending, T_SUCCESS.subPending],
+    failed: [T_SUCCESS.titleFailed, T_SUCCESS.subFailed],
+    error: [T_SUCCESS.titleUnknown, T_SUCCESS.subUnknown],
+    ok: [T_SUCCESS.title, pickup ? T_SUCCESS.subPickup : T_SUCCESS.sub],
+  }[_scState];
+  document.getElementById('sc-title').innerHTML = _t(copy[0]);
+  document.getElementById('sc-sub').textContent = _t(copy[1]);
   document.getElementById('sc-next-t').textContent = _t(T_SUCCESS.next);
   document.getElementById('sc-shop').textContent = _t(T_SUCCESS.shop);
-  var track = document.getElementById('sc-track');
-  track.textContent = _t(T_SUCCESS.track);
-  if (o && o.order_number) track.href = '/compte?commande=' + encodeURIComponent(o.order_number);
-  var steps = o ? (pickup ? T_SUCCESS.stepsPickup : T_SUCCESS.stepsRelay) : T_SUCCESS.stepsAny;
-  document.getElementById('sc-steps').innerHTML = _t(steps).map(function (s) { return '<li>' + _esc(s) + '</li>'; }).join('');
+  const track = document.getElementById('sc-track');
+  const confirmed = _scState === 'ok';
+  track.textContent = _t(confirmed ? T_SUCCESS.track : T_SUCCESS.backToCart);
+  track.href = confirmed ? '/compte?commande=' + encodeURIComponent(o.order_number || '') : '/panier.html';
+  const heading = document.getElementById('sc-next-t');
+  heading.hidden = !confirmed;
+  const steps = pickup ? T_SUCCESS.stepsPickup : T_SUCCESS.stepsRelay;
+  document.getElementById('sc-steps').innerHTML = confirmed
+    ? _t(steps).map(function (s) { return '<li>' + _esc(s) + '</li>'; }).join('') : '';
 
   var recap = document.getElementById('sc-recap');
   if (_scState === 'loading') {
@@ -100,11 +113,10 @@ function _scRender() {
 function onLangChange() { _scRender(); }
 
 initPage('');
-if (typeof clearCart === 'function') clearCart();
 
 (async function () {
   var orderId = new URLSearchParams(location.search).get('order_id');
-  if (!orderId) { _scRender(); return; }
+  if (!orderId) { _scState = 'error'; _scRender(); return; }
   _scState = 'loading'; _scRender();
 
   // Jusqu'à 8 essais : le webhook Stripe peut mettre quelques secondes à passer la commande en « payée »
@@ -117,13 +129,17 @@ if (typeof clearCart === 'function') clearCart();
       var res = await (window.sdFetch || fetch)(((window.SD_SITE && SD_SITE.api) || SD_API_URL) + '/api/orders/' + encodeURIComponent(orderId) + '/public');
       if (res.ok) {
         var d = await res.json();
-        if (d.order) { order = d.order; if (PAID.indexOf(d.order.status) !== -1) break; }
+        if (d.order && d.order.id === orderId) {
+          order = d.order;
+          if (PAID.includes(order.status) || FAILED.includes(order.status)) break;
+        }
       } else if (res.status === 404) break;
     } catch (e) {}
   }
   if (!order) { _scState = 'error'; _scRender(); return; }
   _scOrder = order;
-  _scState = PAID.indexOf(order.status) !== -1 ? 'ok' : 'pending';
+  _scState = PAID.includes(order.status) ? 'ok' : FAILED.includes(order.status) ? 'failed' : 'pending';
+  if (_scState === 'ok' && typeof sdClearPaidCheckoutCart === 'function') sdClearPaidCheckoutCart(orderId);
   _scRender();
 
   // Conversion « achat » (GA4 + Google Ads + Meta) : une seule fois par commande payée, même si la page est rechargée

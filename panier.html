@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <!-- Google tag + consentement (source unique : js/sd-consent.js) -->
-<script src="/js/sd-consent.js?v=3"></script>
+<script src="/js/sd-consent.js?v=4"></script>
 <meta charset="UTF-8">
 <link rel="icon" type="image/png" href="/img/favicon.png">
 <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
@@ -204,7 +204,7 @@
 .pay-bar{display:none;}
 @media(max-width:1024px){
   .pay-bar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:250;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--warm-white);border-top:1px solid var(--linen);box-shadow:0 -6px 20px rgba(27,33,24,0.08);transform:translateY(0);transition:transform .2s ease;}
-  .pay-bar.is-hidden{transform:translateY(110%);}
+  .pay-bar.is-hidden{transform:translateY(110%);visibility:hidden;}
   .pay-bar-total{font-family:var(--font-ui);font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dust);line-height:1.2;}
   .pay-bar-total strong{display:block;font-family:var(--font-display);font-size:22px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--midnight);}
   .pay-bar .btn-pay{width:auto;margin:0;padding:15px 22px;font-size:12px;letter-spacing:2px;}
@@ -233,9 +233,9 @@
   <button type="button" class="btn-pay" id="pay-bar-btn" onclick="doCheckout()" tabindex="-1"></button>
 </div>
 <div id="footer-root"></div>
-<script src="js/app.js?v=44"></script>
-<script src="js/sd-panier.js?v=6"></script>
+<script src="js/app.js?v=45"></script>
+<script src="js/sd-panier.js?v=7"></script>
 <script>(function(){var _hr=document.getElementById("header-root");if(_hr&&typeof MutationObserver!=="undefined")new MutationObserver(function(){if(typeof updateCartBadge==="function")updateCartBadge();}).observe(_hr,{childList:true});})();</script>
-<script src="js/sd-api-client.js?v=17"></script>
+<script src="js/sd-api-client.js?v=18"></script>
 </body>
 </html>

@@ -214,9 +214,9 @@
   }
 
   const SDApi = {
-    async getProducts(params = {}) {
+    async getProducts(params = {}, options) {
       const qs = new URLSearchParams(params).toString();
-      const res = await apiFetch(`${BASE}/api/products${qs ? '?' + qs : ''}`);
+      const res = await apiFetch(`${BASE}/api/products${qs ? '?' + qs : ''}`, options);
       if (!res.ok) throw new Error('API error ' + res.status);
       const data = await res.json();
       return Array.isArray(data) ? data : (data.products || data.data || []);
@@ -236,13 +236,13 @@
       if (!res.ok) throw new Error('API error ' + res.status);
       return res.json();
     },
-    async getCms() {
-      const res = await apiFetch(`${BASE}/api/cms`);
+    async getCms(options) {
+      const res = await apiFetch(`${BASE}/api/cms`, options);
       if (!res.ok) throw new Error('API error ' + res.status);
       return res.json();
     },
-    async getWhiteLabel() {
-      const res = await apiFetch(`${BASE}/api/white-label`);
+    async getWhiteLabel(options) {
+      const res = await apiFetch(`${BASE}/api/white-label`, options);
       if (!res.ok) throw new Error('API error ' + res.status);
       return res.json();
     },
@@ -380,12 +380,31 @@
     console.log('[SDApi] White-label appliqué :', cfg.site_name || '—');
   }
 
+  async function readStorePart(load, deadline) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer;
+    try {
+      return await Promise.race([
+        load({ signal: controller?.signal }),
+        new Promise(resolve => {
+          timer = setTimeout(() => {
+            resolve(null);
+            if (controller) controller.abort();
+          }, deadline);
+        }),
+      ]);
+    } catch (e) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function initFromApi() {
-    // Cache hit : appliquer CMS + WL + produits AVANT sdapi:ready → zéro flash
     const cached = tryCache();
     if (cached) {
-      if (cached.cms)  { window.SDApi.cms = cached.cms; applyCms(cached.cms, true); }
-      if (cached.wl)   { applyWhiteLabel(cached.wl); if (typeof updateCartBadge === 'function') updateCartBadge(); }
+      if (cached.cms) { window.SDApi.cms = cached.cms; applyCms(cached.cms, true); }
+      if (cached.wl) { applyWhiteLabel(cached.wl); if (typeof updateCartBadge === 'function') updateCartBadge(); }
       if (cached.products) {
         window.PRODUCTS = cached.products;
         window._SD_STATIC = cached.products;
@@ -395,25 +414,11 @@
       window.dispatchEvent(new CustomEvent('sdapi:ready', { detail: { products: cached.products, fromCache: true } }));
     }
 
+    // Le catalogue doit pouvoir s'afficher même si un contenu d'habillage bloque.
+    const cmsRequest = readStorePart(options => SDApi.getCms(options), 3000);
+    const wlRequest = readStorePart(options => SDApi.getWhiteLabel(options), 3000);
     try {
-      const [productsData, cmsData, wlData] = await Promise.all([
-        SDApi.getProducts().catch(() => null),
-        SDApi.getCms().catch(() => null),
-        SDApi.getWhiteLabel().catch(() => null),
-      ]);
-
-      // Construire CMS et WL
-      const cms = cmsData?.cms ? Object.fromEntries(cmsData.cms.map(i => [i.key, i])) : null;
-      const wl  = wlData?.config || null;
-
-      // Appliquer CMS + WL seulement si le contenu a changé (évite le flash de re-application)
-      const cmsChanged = JSON.stringify(cached?.cms) !== JSON.stringify(cms);
-      const wlChanged  = JSON.stringify(cached?.wl)  !== JSON.stringify(wl);
-      if (cms) { window.SDApi.cms = cms; applyCms(cms); }
-      if (wl  && wlChanged)  { applyWhiteLabel(wl); if (typeof updateCartBadge === 'function') updateCartBadge(); }
-      else if (wl) { window.SDApi.whiteLabel = wl; }
-
-      // Produits
+      const productsData = await readStorePart(options => SDApi.getProducts({}, options), 7000);
       const mapped = (productsData && productsData.length > 0) ? productsData.map(mapProduct) : null;
       if (mapped) {
         window.PRODUCTS = mapped;
@@ -436,26 +441,31 @@
           if (_dirty) localStorage.setItem('sd_cart_products', JSON.stringify(_cp));
         } catch(e) {}
 
-        // Re-déclencher uniquement si produits OU config ont changé
-        const productsChanged = !cached || productFingerprint(cached.products) !== productFingerprint(mapped);
-        setCache(mapped, cms, wl);
-        if (productsChanged || cmsChanged || wlChanged) {
+        if (!cached || productFingerprint(cached.products) !== productFingerprint(mapped)) {
           window.dispatchEvent(new CustomEvent('sdapi:ready', { detail: { products: mapped } }));
         }
-      } else {
-        setCache(cached?.products || [], cms, wl);
-        if (!cached) {
-          window.dispatchEvent(new CustomEvent('sdapi:ready', { detail: { fallback: true } }));
-        }
+      } else if (!cached) {
+        window.dispatchEvent(new CustomEvent('sdapi:ready', { detail: { fallback: true } }));
       }
 
+      const [cmsData, wlData] = await Promise.all([cmsRequest, wlRequest]);
+      const cms = cmsData?.cms ? Object.fromEntries(cmsData.cms.map(i => [i.key, i])) : null;
+      const wl = wlData?.config || null;
+      const cmsChanged = !!cms && JSON.stringify(cached?.cms) !== JSON.stringify(cms);
+      const wlChanged = !!wl && JSON.stringify(cached?.wl) !== JSON.stringify(wl);
+      if (cms) { window.SDApi.cms = cms; applyCms(cms); }
+      if (wl && wlChanged) { applyWhiteLabel(wl); if (typeof updateCartBadge === 'function') updateCartBadge(); }
+      else if (wl) { window.SDApi.whiteLabel = wl; }
+      setCache(mapped || cached?.products || [], cms || cached?.cms, wl || cached?.wl);
+      if (cmsChanged || wlChanged) {
+        window.dispatchEvent(new CustomEvent('sdapi:ready', { detail: { products: mapped || cached?.products } }));
+      }
     } catch (e) {
       console.warn('[SDApi] Fallback sur données locales :', e.message);
-      if (!cached) {
+      if (!cached && !window.SDApi.isReady) {
         window.dispatchEvent(new CustomEvent('sdapi:ready', { detail: { fallback: true } }));
       }
     } finally {
-      // Révéler le header/footer quoi qu'il arrive (même si WL a échoué)
       var _hr = document.getElementById('header-root');
       var _fr = document.getElementById('footer-root');
       if (_hr && !_hr.classList.contains('wl-ready')) { if (typeof updateCartBadge === 'function') updateCartBadge(); _hr.classList.add('wl-ready'); }

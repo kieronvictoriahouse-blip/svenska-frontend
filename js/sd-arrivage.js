@@ -73,6 +73,11 @@
   }
 
   /* ── Quand se montrer ─────────────────────────────────────────── */
+  function ficheMobile() {
+    return /\/produit(?:\.html|\/|$)/i.test(location.pathname)
+      && window.matchMedia && matchMedia('(max-width: 760px)').matches;
+  }
+
   function lancer() {
     items = relier();
     if (!items.length) return;
@@ -80,8 +85,8 @@
     var etat = ssGet(ETAT);
     if (vu && etat !== 'tab:' + data.cle) return;          // déjà vu lors d'une visite précédente
     construire();
-    if (!vu) attendre(function () { ouvrir(true); });       // première fois : la carte s'ouvre
-    else montrerOnglet();                                    // même visite, page suivante : l'onglet
+    if (ficheMobile() || vu) montrerOnglet();
+    else attendre(function () { if (ficheMobile()) montrerOnglet(); else ouvrir(true); });
     window.addEventListener('sdapi:ready', rafraichir);     // prix et stock à jour
     window.addEventListener('sd:lang', function () { if (built) { remplir(); } });
   }
