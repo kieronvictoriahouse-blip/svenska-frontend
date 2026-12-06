@@ -151,8 +151,9 @@
 
   function sendReceiptPurchase(purpose, event, parameters) {
     var id = parameters.transaction_id;
+    /* Renvoie true si l'achat vient d'être émis par ce document. */
     var deliver = function () {
-      if (!window.sdReceiptPurchasePurposes().includes(purpose) || purchasesInDocument[purpose].has(id)) return;
+      if (!window.sdReceiptPurchasePurposes().includes(purpose) || purchasesInDocument[purpose].has(id)) return false;
       var now = Date.now();
       var key = PURCHASE_KEYS[purpose];
       var seen = {};
@@ -164,13 +165,30 @@
           }
         });
       } catch (e) {}
-      if (seen[id] || !window.gtag('event', event, parameters)) return;
+      if (seen[id] || !window.gtag('event', event, parameters)) return false;
       purchasesInDocument[purpose].add(id);
       seen[id] = now + PURCHASE_AGE;
       try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) {}
+      return true;
     };
-    if (window.navigator?.locks && typeof window.navigator.locks.request === 'function') {
-      return window.navigator.locks.request('sd-purchase-' + purpose, deliver).catch(deliver);
+    var locks = window.navigator && window.navigator.locks;
+    if (locks && typeof locks.request === 'function') {
+      /* Deux onglets peuvent ouvrir le même reçu au même instant. Chrome
+         propage localStorage entre processus de façon asynchrone : l'onglet
+         servi en second par un verrou relâché pouvait encore lire l'ancienne
+         valeur et compter l'achat une seconde fois (test PR06 « deux onglets »,
+         3 échecs sur 20). Le verrou porte donc sur l'achat lui-même et reste
+         détenu par l'onglet qui l'a émis jusqu'à sa fermeture : un onglet qui
+         le trouve occupé n'émet rien. Après fermeture, localStorage a eu tout
+         le temps de se propager et prend le relais. */
+      return new Promise(function (resolve) {
+        locks.request('sd-purchase-' + purpose + '-' + id, { ifAvailable: true }, function (lock) {
+          var sent = false;
+          if (lock) { try { sent = deliver(); } catch (e) {} }
+          resolve();
+          return sent ? new Promise(function () {}) : undefined;
+        }).catch(function () { try { deliver(); } catch (e) {} resolve(); });
+      });
     }
     deliver();
     return Promise.resolve();
