@@ -28,7 +28,12 @@ const isOut = p => !isPreorder(p) && p.track_stock === true && (p.stock || 0) <=
 const BRANDS = ['Marimekko', 'IHR', 'Ihr', 'OLW', 'Ahlgrens', 'Läkerol', 'Lakerol', 'Kavli', 'Fazer',
   'Odense', 'Törsleff', 'Torsleff', "Dave & Jon's", 'Santa Maria', 'Polly', 'Ballerina', 'Wasa',
   'Piffi', 'Marabou', 'P Design', 'Malaco', 'Estrella', 'Kockens', 'Blå Band', 'Finn Crisp',
-  'Delicato', 'Dansukker', 'Cloetta', 'Korkat'];
+  'Delicato', 'Dansukker', 'Cloetta', 'Korkat',
+  // Marques tierces qui retombaient sur « Swedish Cravings » dans le flux Merchant (6 décembre 2026).
+  'Bubs', 'Daim', 'Annas', "Johnny's", 'Zoégas', 'Zoegas', 'Leksands', 'Björnekulla', 'Bjornekulla',
+  'Gevalia', 'Dr Oetker', 'Grebbestads'];
+// Graphies sans accent ramenées à la marque déposée.
+const BRAND_NAMES = { Lakerol: 'Läkerol', Torsleff: 'Törsleff', Ihr: 'IHR', Zoegas: 'Zoégas', Bjornekulla: 'Björnekulla' };
 // Sous-marques → fabricant (le nom produit porte la sous-marque, pas le fabricant).
 const SUB_BRANDS = { 'Kexchoklad': 'Cloetta', 'Center': 'Cloetta', 'Djungelvrål': 'Malaco', 'Gott & Blandat': 'Malaco', 'Tyrkisk Peber': 'Fazer', 'Dumle': 'Fazer', "O'boy": "O'boy" };
 /* Le nom ne dit pas tout : la marque se lit aussi dans le fabricant saisi au
@@ -39,8 +44,7 @@ const FABRICANTS = [[/estrella/i, 'Estrella'], [/kockens|culinar/i, 'Kockens'], 
   [/dansukker|nordic sugar/i, 'Dansukker'], [/redhead/i, 'Korkat']];
 function brandOf(nameFr, p) {
   const n = (nameFr || '').toLowerCase();
-  for (const b of BRANDS) if (n.includes(b.toLowerCase()))
-    return b === 'Lakerol' ? 'Läkerol' : (b === 'Torsleff' ? 'Törsleff' : (b === 'Ihr' ? 'IHR' : b));
+  for (const b of BRANDS) if (n.includes(b.toLowerCase())) return BRAND_NAMES[b] || b;
   for (const [k, v] of Object.entries(SUB_BRANDS)) if (n.includes(k.toLowerCase())) return v;
   if (p && isBox(p)) return 'Swedish Cravings';
   const fab = String((p && p.manufacturer) || '');
