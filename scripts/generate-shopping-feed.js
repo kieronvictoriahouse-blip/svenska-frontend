@@ -18,8 +18,21 @@ function get(url) {
 const lib = require('./lib/produits');
 const { slugify } = lib;
 const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-// La marque réelle (lib/produits) ; à défaut, la boutique — Merchant exige une marque.
-const brandOf = p => lib.brandOf(p.name_fr, p) || 'Swedish Cravings';
+/* La marque réelle (lib/produits). Les coffrets composés par la boutique ont
+   « Swedish Cravings » ; sans marque connue, la balise est omise : donner la
+   marque de la boutique à un produit tiers crée une incohérence GTIN/marque. */
+const brandOf = p => lib.brandOf(p.name_fr, p);
+/* Décalage horaire de Paris (« +01:00 » l'hiver, « +02:00 » l'été) à un instant donné. */
+function parisOffset(ms) {
+  const tz = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Paris', timeZoneName: 'shortOffset' })
+    .formatToParts(new Date(ms)).find(x => x.type === 'timeZoneName');
+  const m = tz && tz.value.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+  return m ? `${m[1]}${m[2].padStart(2, '0')}:${m[3] || '00'}` : '+01:00';
+}
+// 00:00 heure de Paris un jour donné (« AAAA-MM-JJ ») : décalage d'avant un éventuel changement d'heure de la nuit.
+const debutParis = day => `${day}T00:00${parisOffset(Date.parse(day + 'T00:00:00Z') - 2 * 3600e3)}`;
+// 23:59 heure de Paris : décalage d'après le changement d'heure de la nuit.
+const finParis = day => `${day}T23:59${parisOffset(Date.parse(day + 'T21:00:00Z'))}`;
 /* ── Titre Shopping ─────────────────────────────────────────────
    Google Shopping n'a pas de mots-clés : il compare la recherche au TITRE.
    Forme visée : « Marque + nom + type recherché, poids ». On ne réécrit que
@@ -40,6 +53,8 @@ const TITLE_OVERRIDES = {
   '10adc88a': 'Sucre perlé suédois (pärlsocker) pour kanelbullar – brioches à la cannelle, 500 g',
   // Produit anglais (Lakeland) : le titre par défaut dirait « importé de Suède ».
   'eaa240de': 'Papier cuisson doublé d’aluminium Lakeland 30 cm × 10 m – four 220 °C et congélateur',
+  // « Daim » reconnu comme marque : la règle générale retirerait « Daim » de « mini Daim ».
+  '0e790d95': 'Daim Minis – mini Daim emballés un par un, sachet – importé de Suède, 200 g',
 };
 function titleOf(p) {
   const ov = TITLE_OVERRIDES[String(p.id || '').slice(0, 8)];
@@ -102,24 +117,17 @@ function discountOf(p) {
   const start = String(d.start || '').slice(0, 10);
   // Format ISO 8601 attendu par Merchant : début/fin séparés par « / ».
   const window = (start || end)
-    ? `${start || today}T00:00+02:00/${end || '2099-12-31'}T23:59+02:00`
+    ? `${debutParis(start || today)}/${finParis(end || '2099-12-31')}`
     : '';
   return { sale: sale.toFixed(2), window };
 }
 
 /* ── Étiquettes personnalisées (pilotage Google Ads) ─────────────
-   custom_label_0 = marge (coût d'achat vs prix HT) → enchérir plus sur ce qui rapporte
+   custom_label_0 : libre. Il portait la tranche de marge, ce qui la rendait
+     publique dans ce fichier ; elle n'y figure plus (aucune campagne payante).
    custom_label_1 = tranche de prix → un produit à 2 € ne paie pas un clic à 0,50 €
    custom_label_2 = mise en avant (bestseller / nouveauté)
    custom_label_3 = catégorie (slug) */
-function marginLabel(p) {
-  // L'API publique ne donne plus le coût d'achat : elle calcule le palier elle-même.
-  if (p.margin_label) return p.margin_label;
-  const price = parseFloat(p.price) || 0, cost = parseFloat(p.cost_price) || 0;
-  if (!price || !cost) return 'marge-inconnue';
-  const m = 1 - cost / (price / 1.055); // TVA alimentaire 5,5 % — approximation suffisante pour un palier
-  return m >= 0.6 ? 'marge-haute' : m >= 0.45 ? 'marge-moyenne' : 'marge-basse';
-}
 function priceLabel(p) {
   const x = parseFloat(p.price) || 0;
   return x < 3 ? 'prix-moins-3' : x < 6 ? 'prix-3-6' : x < 15 ? 'prix-6-15' : 'prix-15-plus';
@@ -141,7 +149,7 @@ async function main() {
     /* Pré-commande (back : migration 065) : « preorder » + date de disponibilité, exigée par Google. */
     const pre = lib.isPreorder(p);
     const avail = pre ? 'preorder' : lib.isOut(p) ? 'out_of_stock' : 'in_stock';
-    const dispoLe = pre && /^\d{4}-\d{2}-\d{2}/.test(String(p.preorder_ship_date || '')) ? String(p.preorder_ship_date).slice(0, 10) + 'T00:00+01:00' : '';
+    const dispoLe = pre && /^\d{4}-\d{2}-\d{2}/.test(String(p.preorder_ship_date || '')) ? debutParis(String(p.preorder_ship_date).slice(0, 10)) : '';
     const price = (parseFloat(p.price) || 0).toFixed(2);
     const disc = discountOf(p);
     const catName = (p.categories && p.categories.name_fr) || '';
@@ -149,7 +157,6 @@ async function main() {
       disc ? `    <g:sale_price>${disc.sale} EUR</g:sale_price>` : '',
       disc && disc.window ? `    <g:sale_price_effective_date>${disc.window}</g:sale_price_effective_date>` : '',
       catName ? `    <g:product_type>${esc(googleCat(p).startsWith('Home') ? 'Maison' : 'Épicerie')} &gt; ${esc(catName)}</g:product_type>` : '',
-      `    <g:custom_label_0>${marginLabel(p)}</g:custom_label_0>`,
       `    <g:custom_label_1>${priceLabel(p)}</g:custom_label_1>`,
       `    <g:custom_label_2>${pushLabel(p)}</g:custom_label_2>`,
       `    <g:custom_label_3>${esc((p.categories && p.categories.slug) || 'sans-categorie')}</g:custom_label_3>`,
@@ -163,8 +170,8 @@ async function main() {
     <g:availability>${avail}</g:availability>
 ${dispoLe ? `    <g:availability_date>${dispoLe}</g:availability_date>
 ` : ''}    <g:price>${price} EUR</g:price>
-    <g:brand>${esc(brandOf(p))}</g:brand>
-    <g:condition>new</g:condition>
+${brandOf(p) ? `    <g:brand>${esc(brandOf(p))}</g:brand>
+` : ''}    <g:condition>new</g:condition>
     ${/^\d{8,14}$/.test(String(p.ean || '').trim()) ? `<g:gtin>${esc(String(p.ean).trim())}</g:gtin>` : '<g:identifier_exists>no</g:identifier_exists>'}
     <g:google_product_category>${esc(googleCat(p))}</g:google_product_category>
 ${extra}
