@@ -13,7 +13,11 @@ window.SD_SITE=Object.assign({
   pickup:true,
   defaultCountry:'FR',
   intlCountries:['ES','PT','IT','DE','NL','BE','LU','SE'],
-  waNumber:'33625536443'
+  waNumber:'33625536443',
+  /* Paniers en direct (voie 3 plus bas) : '' = fermée ; 'accord' = visiteurs
+     qui ont accepté la mesure d'audience ; 'tous' = aussi sans accord, sauf
+     opposition. Le serveur doit être ouvert au même niveau. */
+  paniersOperationnels:''
 },window.SD_SITE||{});
 /* fetch vers l'API de la boutique. Swedish Cravings : URL inchangée, octet
    pour octet (caches). Autre vitrine : ?boutique=<id> ajouté aux appels API. */
@@ -311,7 +315,7 @@ function sdClearPaidCheckoutCart(orderId) {
     return true;
   } catch (e) { return false; }
 }
-/* Paniers (back-office /admin/paniers). Deux voies séparées, jamais
+/* Paniers (back-office /admin/paniers). Trois voies séparées, jamais
    rapprochées, jamais bloquantes : une erreur ici n'affecte pas le panier.
    1. Mesure anonyme, pour tout visiteur sauf opposition (mesure d'audience
       exemptée de consentement, CNIL 2020-091 art. 5) : un identifiant
@@ -323,9 +327,19 @@ function sdClearPaidCheckoutCart(orderId) {
       confidentialité, via sd-consent.js) ou signal Global Privacy Control.
    2. Détail sous accord « mesure d'audience » seulement : le panier sous un
       AUTRE identifiant aléatoire (sd_panier_suivi), effacé au paiement et au
-      retrait de l'accord. Type de page, jamais son adresse.
+      retrait de l'accord. Type de page, jamais son adresse. Remplacé par la
+      voie 3 quand elle est ouverte (sa ligne serveur est alors effacée).
+   3. Paniers en direct, seulement si SD_SITE.paniersOperationnels l'ouvre :
+      un TROISIÈME identifiant aléatoire propre au panier (sd_panier_op),
+      distinct de celui du Conversion Engine. Quantités seules (prix relus
+      par le serveur), et seulement quand l'état change : aucune page, langue
+      ni appareil, aucune trace d'une simple visite. Base « accord » si le
+      visiteur a donné son accord ; en mode « tous », base « sans_accord »
+      sauf opposition ou Global Privacy Control. Effacé au paiement, au
+      vidage, à l'opposition, au retrait de l'accord (mode « accord »),
+      oublié après 7 jours sans envoi.
    Chaque voie part dans sa propre requête : aucune ne porte l'identifiant
-   de l'autre. */
+   d'une autre. */
 var SD_MESURE_KEY = 'sd_mesure_panier';
 var SD_MESURE_DUREE = 30 * 864e5;
 var SD_SUIVI_KEY = 'sd_panier_suivi';
@@ -435,15 +449,76 @@ function _sdDetail(statut) {
     }
   } catch (e) {}
 }
+// Voie 3 : paniers en direct.
+var SD_OP_KEY = 'sd_panier_op';
+var SD_OP_DUREE = 7 * 864e5;
+function _sdOpMode() {
+  var m = window.SD_SITE && SD_SITE.paniersOperationnels;
+  return m === 'accord' || m === 'tous' ? m : null;
+}
+function _sdOpBase() {
+  if (_sdSuiviAccord()) return 'accord';
+  return _sdOpMode() === 'tous' && !_sdMesureOpposee() ? 'sans_accord' : null;
+}
+function _sdOpLire() {
+  try {
+    var r = JSON.parse(localStorage.getItem(SD_OP_KEY) || 'null');
+    if (r && typeof r.pid === 'string' && Date.now() - Number(r.t) < SD_OP_DUREE) return r;
+    if (r) localStorage.removeItem(SD_OP_KEY);  // le serveur l'a déjà effacé
+  } catch (e) {}
+  return null;
+}
+function _sdOp(action) {
+  try {
+    if (!_sdSuiviActif() || !_sdOpMode()) return;
+    var rec = _sdOpLire();
+    if (action === 'paye') {
+      if (rec) { localStorage.removeItem(SD_OP_KEY); _sdSuiviPoster({ v: 3, op: { pid: rec.pid, action: 'paye' } }); }
+      return;
+    }
+    var q = _sdSuiviQuantites(cart), base = _sdOpBase();
+    if (!base || !Object.keys(q).length) {
+      // Opposition, accord retiré ou panier vidé : effacé côté serveur, identifiant oublié.
+      if (rec) { localStorage.removeItem(SD_OP_KEY); _sdSuiviPoster({ v: 3, op: { pid: rec.pid, action: 'effacer' } }); }
+      return;
+    }
+    var act = action === 'paiement' ? 'paiement' : 'etat';
+    var empreinte = base + '|' + JSON.stringify(q);
+    // État inchangé (nouvelle page, retour du paiement) : rien n'est envoyé.
+    if (rec && act === 'etat' && rec.e === empreinte) return;
+    if (!rec) {
+      if (!window.crypto || typeof crypto.randomUUID !== 'function') return;
+      rec = { pid: crypto.randomUUID() };
+    }
+    var pid = rec.pid;
+    localStorage.setItem(SD_OP_KEY, JSON.stringify({ pid: pid, t: Date.now(), e: rec.e || '' }));
+    fetch(SD_SITE.api + '/api/paniers/live', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, keepalive: true,
+      body: JSON.stringify({ v: 3, op: { pid: pid, base: base, action: act, lignes: q } }) }).then(function (r) {
+      // Empreinte gardée seulement une fois l'état reçu : un envoi perdu repart au prochain passage.
+      var cur = _sdOpLire();
+      if (r.ok && cur && cur.pid === pid) { cur.e = empreinte; localStorage.setItem(SD_OP_KEY, JSON.stringify(cur)); }
+    }).catch(function () {});
+  } catch (e) {}
+}
+// Voie 3 ouverte : l'ancien détail sous accord n'est plus envoyé, sa ligne serveur est effacée.
+function _sdDetailRetire() {
+  try {
+    var sid = localStorage.getItem(SD_SUIVI_KEY);
+    if (!sid || !_sdSuiviActif()) return;
+    localStorage.removeItem(SD_SUIVI_KEY);
+    _sdSuiviPoster({ v: 3, panier: { sid: sid, effacer: true } });
+  } catch (e) {}
+}
 function _sdSuiviEnvoi(statut) {
   clearTimeout(_sdSuiviT); _sdSuiviT = null;
   _sdMesure(statut === 'paiement' ? 'paiement' : 'etat');
-  _sdDetail(statut);
+  if (_sdOpMode()) { _sdDetailRetire(); _sdOp(statut); } else _sdDetail(statut);
 }
 function _sdSuiviPaye() {
   try {
     clearTimeout(_sdSuiviT); _sdSuiviT = null;
     _sdMesure('paye');
+    _sdOp('paye');
     var sid = localStorage.getItem(SD_SUIVI_KEY);
     localStorage.removeItem(SD_SUIVI_KEY);
     if (!sid || !_sdSuiviActif()) return;
@@ -454,7 +529,8 @@ function _sdSuiviPaye() {
 try { localStorage.removeItem('sd_cart_sid'); } catch (e) {}
 window.addEventListener('load', function () {
   try {
-    if (Object.values(cart).some(function (q) { return q > 0; }) || localStorage.getItem(SD_SUIVI_KEY) || localStorage.getItem(SD_MESURE_KEY)) {
+    if (Object.values(cart).some(function (q) { return q > 0; }) || localStorage.getItem(SD_SUIVI_KEY) || localStorage.getItem(SD_MESURE_KEY)
+      || localStorage.getItem(SD_OP_KEY)) {
       _sdSuiviT = setTimeout(_sdSuiviEnvoi, 1200);
     }
   } catch (e) {}
@@ -471,7 +547,7 @@ window.addEventListener('sd:consent-purposes', function (e) {
 // Opposition à la mesure anonyme : l'état du panier est effacé côté serveur, l'identifiant oublié.
 window.addEventListener('sd:mesure-opposition', function (e) {
   try {
-    if (e && e.detail === true) _sdMesure('etat');  // opposée : efface et oublie
+    if (e && e.detail === true) { _sdMesure('etat'); _sdOp('etat'); }  // opposée : efface et oublie
     else { clearTimeout(_sdSuiviT); _sdSuiviT = setTimeout(_sdSuiviEnvoi, 300); }
   } catch (x) {}
 });
