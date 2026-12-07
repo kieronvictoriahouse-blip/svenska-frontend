@@ -59,6 +59,7 @@ async function liensProduits() {
 (async () => {
   console.log('Build Swedish Cravings —', BASE);
   etape('scripts/inject-wl.js');          // couleurs et polices de la marque, d'abord : les fiches en héritent
+  etape('scripts/pied-statique.js');      // liens du pied de page dans le HTML (référencement), avant les fiches
   etape('scripts/prerender-products.js'); // fiches, sitemap, liste statique de la boutique
   etape('scripts/generate-shopping-feed.js');
   try { await liensProduits(); } catch (e) { console.error('! liens produits :', e.message); }

@@ -12,7 +12,9 @@ const SITE = 'https://www.swedishcravings.fr';
 
 function get(url) {
   return new Promise((resolve) => {
-    https.get(url, (res) => { let d = ''; res.on('data', c => d += c); res.on('end', () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } }); }).on('error', () => resolve(null));
+    /* setEncoding : un caractère accentué coupé entre deux paquets
+       donnait un « � » dans un titre du flux. */
+    https.get(url, (res) => { let d = ''; res.setEncoding('utf8'); res.on('data', c => d += c); res.on('end', () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } }); }).on('error', () => resolve(null));
   });
 }
 const lib = require('./lib/produits');
@@ -191,4 +193,5 @@ ${items}
   fs.writeFileSync('google-shopping.xml', xml);
   console.log(`✓ Flux Google Shopping généré : ${products.length} produits → google-shopping.xml`);
 }
-main().catch(e => { console.error('generate-shopping-feed failed:', e.message); process.exit(0); });
+if (require.main === module) main().catch(e => { console.error('generate-shopping-feed failed:', e.message); process.exit(0); });
+module.exports = { titleOf };

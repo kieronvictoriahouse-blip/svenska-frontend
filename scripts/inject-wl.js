@@ -16,6 +16,7 @@ function get(url) {
   return new Promise((resolve) => {
     https.get(url, (res) => {
       let data = '';
+      res.setEncoding('utf8');   // un accent coupé entre deux paquets donnait « � »
       res.on('data', c => data += c);
       res.on('end', () => { try { resolve(JSON.parse(data)); } catch { resolve(null); } });
     }).on('error', () => resolve(null));
