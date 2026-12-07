@@ -1,7 +1,8 @@
 /**
  * Règles produit partagées par les scripts de build (prerender, flux
  * Shopping, liens des recettes). Côté navigateur, js/app.js a les mêmes :
- * sdProductSlug, sdIsHomeProduct, sdNetQty — à garder identiques.
+ * sdProductSlug, sdIsHomeProduct — à garder identiques. Les quantités
+ * viennent du bloc <sd-quantites> de js/app.js lui-même (./quantites).
  */
 
 // Adresse d'une fiche : /produit/<slug>. Identique à sdProductSlug() (js/app.js).
@@ -56,18 +57,6 @@ function brandOf(nameFr, p) {
 const PAYS = { 'suède': 'SE', 'finlande': 'FI', 'danemark': 'DK', 'norvège': 'NO', 'islande': 'IS', 'pérou': 'PE', 'allemagne': 'DE', 'pays-bas': 'NL', 'belgique': 'BE', 'france': 'FR' };
 const isoPays = o => PAYS[String(o || '').trim().toLowerCase()] || '';
 
-/* Quantité nette : « 16x21g » = 16 × 21 g, soit 336 g. Identique à sdNetQty(). */
-function netQty(w) {
-  const s = String(w || '').toLowerCase().replace(',', '.');
-  let m = s.replace(/\s+/g, '').match(/^(?:(\d+)[x×*])?(\d+(?:\.\d+)?)(kg|g|l|cl|ml)$/);
-  // « 240 g (6 x 40 g) » : la première quantité est le total
-  if (!m) { const t = s.match(/(\d+(?:\.\d+)?)\s*(kg|g|l|cl|ml)(?![a-z])/); if (t) m = [t[0], null, t[1], t[2]]; }
-  if (!m) return null;
-  const n = m[1] ? parseInt(m[1], 10) : 1, v = parseFloat(m[2]), u = m[3];
-  const total = n * (u === 'kg' ? v : u === 'g' ? v / 1000 : u === 'l' ? v : u === 'cl' ? v / 100 : v / 1000);
-  return { total, liquid: /l$/.test(u) };
-}
-
 const SUPA_MEDIA = /^https?:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/svenska-media\//i;
 const mediaUrl = (u, site) => String(u || '').replace(SUPA_MEDIA, `${site}/media/`);
 
@@ -75,4 +64,4 @@ const mediaUrl = (u, site) => String(u || '').replace(SUPA_MEDIA, `${site}/media
 const PRIVE = /cost|marg|achat|purchase|supplier|fournisseur/i;
 const sansPrive = p => Object.fromEntries(Object.entries(p).filter(([k]) => !PRIVE.test(k)));
 
-module.exports = { slugify, slugOf, HOME_CATS, isHome, isBox, isOut, isPreorder, brandOf, isoPays, netQty, mediaUrl, sansPrive };
+module.exports = { slugify, slugOf, HOME_CATS, isHome, isBox, isOut, isPreorder, brandOf, isoPays, mediaUrl, sansPrive };

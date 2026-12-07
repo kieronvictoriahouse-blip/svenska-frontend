@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 /* Merchant § 2 (7/12) : liens du pied de page écrits au build (pages
-   « non indexées »). Le prix à l'unité du flux attend la source commune
-   en base (décision du titulaire du 7/12). */
+   « non indexées »). Le prix à l'unité du flux vient de la source commune
+   en base (décision du titulaire du 7/12, migration 20261207200000). */
 
 const racine = path.join(__dirname, '..');
 const { liensPied, blocPied, injecterPied } = require(path.join(racine, 'scripts', 'lib', 'pied-statique.js'));
@@ -40,7 +40,8 @@ test('pied statique : un lien externe ou étrange n\'est jamais recopié', () =>
 test('le flux reste importable sans appel réseau', () => {
   const src = fs.readFileSync(path.join(racine, 'scripts', 'generate-shopping-feed.js'), 'utf8');
   assert.match(src, /if \(require\.main === module\) main\(\)/);
-  assert.doesNotMatch(src, /unit_pricing/);
+  // Prix à l'unité : depuis la colonne de la base seulement (tests/front-quantites.test.cjs).
+  assert.match(src, /const b = sdUnitBase\(p\);/);
   assert.match(src, /res\.setEncoding\('utf8'\)/);
 });
 

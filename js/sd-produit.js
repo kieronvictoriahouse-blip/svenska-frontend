@@ -79,9 +79,9 @@ function renderPDP(p) {
   _renderBox(p);
   chargerAvis(p.uuid || p.id);
 
-  // Quantité nette : « 16 × 21 g (336 g) » plutôt que « 21 g »
+  // Quantité nette calculée par la base (sdNetLabel, app.js) ; rien pour un lot
   const weightEl = document.getElementById('pdp-weight');
-  const wTxt = _netLabel(p.weight);
+  const wTxt = sdNetLabel(p);
   if (weightEl) { weightEl.textContent = wTxt; weightEl.style.display = wTxt ? '' : 'none'; }
 
   // Retrait uniquement (produit frais / non expédiable)
@@ -219,16 +219,6 @@ function renderPDP(p) {
   initScrollReveal();
 }
 
-function _netLabel(w) {
-  const q = sdNetQty(w);
-  if (!q) return w || '';
-  if (q.count < 2) return q.label;
-  const t = q.per === 'kg'
-    ? (q.total < 1 ? Math.round(q.total * 1000) + ' g' : String(+q.total.toFixed(3)).replace('.', ',') + ' kg')
-    : (q.total < 1 ? Math.round(q.total * 100) + ' cl' : String(+q.total.toFixed(2)).replace('.', ',') + ' l');
-  return q.label + ' (' + t + ')';
-}
-
 /* Fil d'Ariane : Accueil / Boutique / Rayon / Produit. Les articles de la
    maison (art de la table) remontent vers la page Maison. */
 function _renderBreadcrumb(p, catLbl) {
@@ -253,43 +243,46 @@ function _renderBreadcrumb(p, catLbl) {
 }
 
 /* Box : la liste de ce qu'il y a dedans, chaque article menant à sa fiche
-   (ses ingrédients et allergènes y sont). Construite en nœuds DOM. */
+   (ses ingrédients et allergènes y sont), avec la quantité d'une unité de
+   l'article (sdLotLignes, app.js) ; ni total ni prix au kilo pour le lot.
+   Construite en nœuds DOM. */
 function _renderBox(p) {
   const el = document.getElementById('pdp-box');
   if (!el) return;
   el.textContent = '';
   const items = p.lotContenu || [];
   if (!items.length) { el.style.display = 'none'; return; }
+  const lignes = sdLotLignes(items);
   const titre = document.createElement('div');
   titre.className = 'opt-label';
   titre.textContent = _T('Dans cette box', 'In this box', 'I lådan');
   const ul = document.createElement('ul');
   ul.className = 'pdp-box-list';
-  for (const it of items) {
+  lignes.forEach((l, i) => {
+    const it = items[i];
     const li = document.createElement('li');
-    const nm = (LANG === 'sv' ? it.name_sv : LANG === 'en' ? it.name_en : it.name_fr) || it.name_fr || '';
-    if (it.image_url) {
+    if (l.image) {
       const img = document.createElement('img');
-      const u = String(it.image_url), k = u.indexOf('/storage/v1/object/public/svenska-media/');
+      const u = String(l.image), k = u.indexOf('/storage/v1/object/public/svenska-media/');
       img.src = (u.indexOf('.supabase.co') > 0 && k > 0) ? sdThumb('/media/' + u.slice(k + '/storage/v1/object/public/svenska-media/'.length), 300) : u;
       img.alt = ''; img.loading = 'lazy'; img.width = 40; img.height = 40;
       li.appendChild(img);
     }
     const b = document.createElement('b');
-    b.textContent = (Number(it.qty) || 1) + ' × ';
-    const pid = it.product_id || it.id;
+    b.textContent = l.qty + ' × ';
     let lien;
     /* Article masqué du site (vendu seulement dans la box) : nom sans lien, sa fiche n'existe pas. */
-    if (pid && it.name_fr && it.is_active !== false) {
+    if (l.pid && l.enLigne) {
       lien = document.createElement('a');
-      lien.href = sdProductUrl((window.PRODUCTS || []).find(x => String(x.uuid || x.id) === String(pid)) || { name_fr: it.name_fr, id: pid });
-      lien.textContent = nm;
-    } else lien = document.createTextNode(nm);
+      lien.href = sdProductUrl((window.PRODUCTS || []).find(x => String(x.uuid || x.id) === String(l.pid)) || { name_fr: it.name_fr, id: l.pid });
+      lien.textContent = l.nom;
+    } else lien = document.createTextNode(l.nom);
     const span = document.createElement('span');
     span.appendChild(b); span.appendChild(lien);
+    if (l.quantite) span.appendChild(document.createTextNode(' — ' + l.quantite));
     li.appendChild(span);
     ul.appendChild(li);
-  }
+  });
   const note = document.createElement('p');
   note.className = 'pdp-box-note';
   const _tousEnLigne = items.every(it => it.is_active !== false);
@@ -333,10 +326,10 @@ function _renderAccordion(p) {
   if (usage) sections.push({ label: _T('Utilisation', 'How to use', 'Användning'), html: `<div class="acc-content">${_sdAttr(usage)}</div>` });
   if (stor) sections.push({ label: _T('Conservation', 'Storage', 'Förvaring'), html: `<div class="acc-content">${_sdAttr(stor)}</div>` });
   const infos = [];
-  const net = _netLabel(p.weight);
+  const net = sdNetLabel(p);
   if (net) infos.push([_T('Quantité nette', 'Net quantity', 'Nettokvantitet'), net]);
   const eff = window.SDPrice ? SDPrice.effective(p.price, p) : p.price;
-  const up = sdUnitPrice(eff, p.weight);
+  const up = sdUnitPrice(eff, p);
   if (up) infos.push([_T('Prix au kilo', 'Unit price', 'Jämförpris'), up]);
   const orig = _pick(p.origin);
   if (orig) infos.push([_T('Origine', 'Origin', 'Ursprung'), orig]);
@@ -478,7 +471,11 @@ function updatePrice() {
   }
   document.getElementById('pdp-per').textContent = selectedVariant.label || '';
   const perKg = document.getElementById('pdp-per-kg');
-  if (perKg) perKg.textContent = sdUnitPrice(eff, selectedVariant.label || (pdpProduct && pdpProduct.weight));
+  /* Prix au kilo : celui du produit, seulement si l'article choisi est le
+     produit lui-même (une variante n'a pas de quantité calculée). */
+  const memeProduit = !!pdpProduct && (!selectedVariant.label
+    || ((pdpProduct.variants || []).length === 1 && Number(selectedVariant.price) === Number(pdpProduct.price)));
+  if (perKg) perKg.textContent = memeProduit ? sdUnitPrice(eff, pdpProduct) : '';
 }
 
 function selectVar(btn, v) {
@@ -641,11 +638,12 @@ function _sdRenderFormats(p) {
   const freres = grp ? all.filter(x => (x.tags || []).indexOf(grp) > -1) : [];
   if (freres.length < 2) { box.style.display = 'none'; return; }
   const self = String(p.uuid || p.id);
-  const poids = w => (sdNetQty(w) || { total: parseFloat(String(w || '').replace(',', '.')) || 0 }).total;
-  freres.sort((a, b) => poids(a.weight) - poids(b.weight));
+  // Du plus petit au plus grand, selon la quantité nette calculée par la base.
+  const poids = x => { const n = sdNet(x); return n ? n.q : 0; };
+  freres.sort((a, b) => poids(a) - poids(b));
   document.getElementById('formats-list').innerHTML = freres.map(x => {
     const prix = window.SDPrice ? SDPrice.effective(x.price, x) : x.price;
-    const label = `${_sdAttr(_netLabel(x.weight) || x.weight)} — ${fmtPrice(prix)}`;
+    const label = `${_sdAttr(sdNetLabel(x))} — ${fmtPrice(prix)}`;
     const suffixe = sdIsOut(x) ? ` · ${_T('épuisé', 'sold out', 'slut')}` : '';
     if (String(x.uuid) === self) return `<span class="var-btn active" aria-current="true">${label}${suffixe}</span>`;
     return `<a class="var-btn" href="${sdProductUrl(x)}">${label}${suffixe}</a>`;

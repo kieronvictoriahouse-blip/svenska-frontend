@@ -186,6 +186,13 @@
       discountStart: disc.discountStart || null,
       discountEnd:   disc.discountEnd || null,
       weight:      p.weight || '',
+      // Quantités calculées par la base (migration 20261207200000), lues par
+      // sdNet / sdNetLabel / sdUnitPrice (app.js). Jamais le poids brut.
+      quantite_nette:         p.quantite_nette ?? null,
+      quantite_unite:         p.quantite_unite ?? null,
+      quantite_origine:       p.quantite_origine ?? null,
+      quantite_prix_unitaire: p.quantite_prix_unitaire ?? null,
+      prix_unitaire_motif:    p.prix_unitaire_motif ?? null,
       // Informations obligatoires avant achat (règlement 1169/2011, art. 9 et 14)
       allergens:   ml(p.allergens_sv, p.allergens_fr, p.allergens_en, p.allergens),
       nutrition:   (p.nutrition && typeof p.nutrition === 'object') ? p.nutrition : {},

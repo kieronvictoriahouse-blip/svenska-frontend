@@ -176,12 +176,40 @@ function sdShipLine(){var r=SD_SHIP.rules(false);var promo=SD_SHIP.label(LANG);v
   if(LANG==='en')return(promo?promo+' · ':'')+'Pickup point delivery '+c+', free from '+t+' · Free workshop pickup (Drôme)';
   if(LANG==='sv')return(promo?promo+' · ':'')+'Leverans till utlämningsställe '+c+', gratis från '+t+' · Gratis upphämtning i ateljén (Drôme)';
   return(promo?promo+' · ':'')+'Livraison en point relais '+c+', offerte dès '+t+' · Retrait gratuit à l’atelier (Drôme)';}
-/* Quantité nette : « 16x21g » = 16 sachets de 21 g, soit 336 g. */
-function sdNetQty(w){var raw=String(w||'').trim(),s=raw.toLowerCase().replace(',','.'),keep='';var m=s.replace(/\s+/g,'').match(/^(?:(\d+)[x×*])?(\d+(?:\.\d+)?)(kg|g|l|cl|ml)$/);
-  /* « 240 g (6 x 40 g) » : la première quantité est le total, le libellé reste tel quel */
-  if(!m){var t=s.match(/(\d+(?:\.\d+)?)\s*(kg|g|l|cl|ml)(?![a-z])/);if(!t)return null;m=[t[0],null,t[1],t[2]];keep=raw;}
-  var n=m[1]?parseInt(m[1],10):1,v=parseFloat(m[2]),u=m[3];var base=u==='kg'?v:u==='g'?v/1000:u==='l'?v:u==='cl'?v/100:v/1000;var liq=/l$/.test(u);var one=String(v).replace('.',LANG==='en'?'.':',')+' '+u;return{total:n*base,per:liq?'l':'kg',count:keep?1:n,one:one,label:keep||(n>1?n+' × '+one:one)};}
-function sdUnitPrice(price,w){var q=sdNetQty(w);if(!q||!(q.total>0)||!(price>0))return'';return fmtPrice(price/q.total)+'/'+(q.per==='l'?'l':'kg');}
+/* <sd-quantites> */
+/* Quantités des produits : colonnes calculées par la base (back, migration
+   20261207200000), une seule règle pour la fiche, Merchant, Supply et
+   Conversion. Le texte « weight » n'est jamais relu pour un calcul : pour un
+   lot, c'est le poids brut, emballage compris (règle du titulaire, 7/12).
+   Ce bloc est aussi exécuté tel quel par les scripts de build
+   (scripts/lib/quantites.js) : sans DOM, seuls LANG et fmtPrice viennent de
+   l'extérieur. */
+/* « 336 g », « 0,5 g », « 1,65 kg », « 33 cl », « 335 ml », « 1,5 l ». */
+function sdQtyFmt(q,u){q=+q;if(!(q>0)||(u!=='g'&&u!=='ml'))return'';var sep=(typeof LANG!=='undefined'&&LANG==='en')?'.':',';
+  var n=function(x,d){var k=Math.pow(10,d);return String(Math.round(x*k)/k).replace('.',sep);};
+  if(u==='ml')return q>=1000?n(q/1000,3)+' l':(q%10===0?n(q/10,1)+' cl':n(q,1)+' ml');
+  return q>=1000?n(q/1000,3)+' kg':n(q,1)+' g';}
+/* Lot : box ou composition (bundle_items), ou quantité tirée de la composition. */
+function sdLot(p){if(!p)return false;var b=p.bundleItems||p.bundle_items;
+  return p.quantite_origine==='composition'||(Array.isArray(b)&&b.length>0)||(p.tags||[]).some(function(t){return String(t).toLowerCase()==='box';});}
+/* Quantité nette { q, u } ; aucune pour un lot de produits différents (pas de total). */
+function sdNet(p){if(!p)return null;var q=+p.quantite_nette,u=p.quantite_unite;if(!(q>0)||(u!=='g'&&u!=='ml'))return null;
+  if(p.prix_unitaire_motif==='lot_heterogene'||(sdLot(p)&&!(+p.quantite_prix_unitaire>0)))return null;return{q:q,u:u};}
+/* Libellé de quantité : la quantité nette calculée ; à défaut, le texte saisi
+   tel quel pour un produit simple (affiché, jamais calculé) ; rien pour un lot. */
+function sdNetLabel(p){var n=sdNet(p);if(n)return sdQtyFmt(n.q,n.u);return sdLot(p)?'':String((p&&p.weight)||'').trim();}
+/* Base du prix à l'unité (poids égoutté compris) { q, u } : seulement quand la
+   base la donne (quantite_prix_unitaire), jamais depuis la quantité nette. */
+function sdUnitBase(p){if(!p)return null;var q=+p.quantite_prix_unitaire,u=p.quantite_unite;return(q>0&&(u==='g'||u==='ml'))?{q:q,u:u}:null;}
+function sdUnitPrice(price,p){var b=sdUnitBase(p);price=+price;if(!b||!(price>0))return'';return fmtPrice(price*1000/b.q)+'/'+(b.u==='ml'?'l':'kg');}
+/* Contenu d'un lot, article par article : « 2 × Nom — 330 ml ». Quantité d'une
+   unité de l'article (colonnes de la base) ; inconnue : la ligne sans quantité.
+   Ni total ni prix au kilo pour le lot. */
+function sdLotLignes(items){var L=typeof LANG!=='undefined'?LANG:'fr';return(items||[]).map(function(it){
+  var nm=(L==='sv'?it.name_sv:L==='en'?it.name_en:it.name_fr)||it.name_fr||'';
+  return{qty:Number(it.qty)||1,nom:nm,quantite:sdQtyFmt(it.quantite_nette,it.quantite_unite),pid:it.product_id||it.id||'',
+    enLigne:!!(it.name_fr&&it.is_active!==false),image:it.image_url||''};});}
+/* </sd-quantites> */
 /* Allergènes (annexe II du règlement 1169/2011) en gras dans la liste
    d'ingrédients, comme l'exige l'article 21. Texte échappé d'abord. */
 var SD_ALLERGENS=new RegExp('(^|[^\\p{L}])('+[
@@ -1033,8 +1061,8 @@ function sdFooterNlSubmit(e){
    nouvel onglet, moteurs de recherche) ; « + » et favori restent au-dessus.
    Stock : seules les exceptions sont signalées. */
 function productCardHTML(p){const name=p.name?.[LANG]||p.name?.fr||'';const bl=p.badge?getBadgeLabel(p.badge):'';const badge=bl?`<div class="prod-badge ${_sdAttr(p.badge)}">${bl}</div>`:'';const _onSale=!!(window.SDPrice&&SDPrice.active(p));const _salePrice=_onSale?SDPrice.effective(p.price,p):(p.price||0);const promoBadge=_onSale?`<div class="prod-badge badge-promo">${_sdT('Offre spéciale','Special offer','Erbjudande')}</div>`:'';const priceHtml=_onSale?`<span class="prod-price-old">${fmtPrice(p.price||0)}</span><span class="prod-price prod-price--sale">${fmtPrice(_salePrice)}</span>`:`<span class="prod-price">${fmtPrice(p.price||0)}</span>`;const origin=(p.origin&&typeof p.origin==='object')?(p.origin[LANG]||''):(p.origin||'');const addId=p.uuid?`'${_sdAttr(p.uuid)}'`:(typeof p.id==='string'?`'${_sdAttr(p.id)}'`:(+p.id||0));
-  /* Poids : « 16 × 21 g » pour un lot (le « 16x » n'est plus coupé) */
-  const q=sdNetQty(p.weight);const wLbl=q?q.label:String(p.weight||'').trim();const weightHtml=wLbl?`<span class="prod-weight">${_sdAttr(wLbl)}</span>`:'';
+  /* Quantité nette calculée par la base ; rien pour un lot (son texte est le poids brut) */
+  const wLbl=sdNetLabel(p);const weightHtml=wLbl?`<span class="prod-weight">${_sdAttr(wLbl)}</span>`:'';
   const _pre=sdPreorder(p);const _tracked=!_pre&&p.trackStock&&p.stock!==null&&p.stock!==undefined;const _isOut=_tracked&&p.stock<=0;let stockBadge='';if(_pre)stockBadge=`<div class="prod-stock-badge psb-pre">${sdPreorderLabel()}</div>`;else if(_isOut)stockBadge=`<div class="prod-stock-badge psb-out">${_sdT('Épuisé','Sold out','Slut i lager')}</div>`;else if(_tracked&&p.stock<=2)stockBadge=`<div class="prod-stock-badge psb-low">${_sdT('Stock limité','Limited stock','Begränsat lager')}</div>`;
   const addLbl=_isOut?name+' — '+_sdT('bientôt disponible','coming soon','kommer snart'):_sdT('Ajouter au panier : ','Add to cart: ','Lägg i korgen: ')+name;
   /* Catégorie réelle du back-office (comme la boutique et la recherche) */

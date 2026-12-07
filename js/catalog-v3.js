@@ -221,7 +221,8 @@
       catLabel: c ? (c[L()] || c.fr) : ({ fr: 'Autres', en: 'Other', sv: 'Övrigt' })[L()],
       slug: slug,
       price: eff, sale: sale, oldPrice: p.price || 0,
-      weight: p.weight || '',
+      // Quantité nette calculée par la base (sdNetLabel, app.js) ; rien pour un lot.
+      weight: typeof sdNetLabel === 'function' ? sdNetLabel(p) : '',
       origin: (typeof p.origin === 'object' && p.origin) ? (p.origin[L()] || p.origin.fr || '') : (p.origin || ''),
       stock: pre ? 'pre' : (out ? 'out' : (tracked && p.stock <= 2 ? 'low' : 'in')),
       preShip: pre && typeof sdPreorderShipText === 'function' ? sdPreorderShipText(p) : '',

@@ -23,7 +23,8 @@
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
-const { slugOf, isHome, isOut, isPreorder, brandOf, isoPays, netQty, mediaUrl, sansPrive } = require('./lib/produits');
+const { slugOf, isHome, isOut, isPreorder, brandOf, isoPays, mediaUrl, sansPrive } = require('./lib/produits');
+const { sdNet, sdNetLabel, sdQtyFmt } = require('./lib/quantites');
 
 const BASE = process.env.SD_API_URL || 'https://admin.swedishcravings.fr';
 const SITE = 'https://www.swedishcravings.fr';
@@ -57,13 +58,6 @@ function descComplete(p) {
   if (d) return d;
   const cat = p.categories && p.categories.name_fr ? p.categories.name_fr.toLowerCase() : 'produit suédois';
   return `${p.name_fr} — ${cat}, importé de Suède et livré partout en France par Swedish Cravings.`;
-}
-
-/* « 75 g », « 2,01 kg », « 33 cl » — q vient de netQty (total en kg ou en l). */
-function quantiteFr(q) {
-  const fr = (n, d) => String(Math.round(n * 10 ** d) / 10 ** d).replace('.', ',');
-  if (q.liquid) return q.total >= 1 ? `${fr(q.total, 2)} l` : `${fr(q.total * 100, 1)} cl`;
-  return q.total >= 1 ? `${fr(q.total, 2)} kg` : `${fr(q.total * 1000, 0)} g`;
 }
 
 function titreSeo(p) {
@@ -157,9 +151,11 @@ async function main() {
     /* Poids net en clair dans la description : Merchant Center (produits
        trouvés sur le site) le cherche dans le texte, pas dans `weight`, et
        signalait les bonbons comme « descriptions incomplètes ». Ajouté
-       après la coupe à 800 caractères pour ne jamais être tronqué. */
-    const q = netQty(p.weight);
-    const poidsTxt = q ? ` ${q.liquid ? 'Contenance' : 'Poids net'} : ${quantiteFr(q)}.` : '';
+       après la coupe à 800 caractères pour ne jamais être tronqué.
+       Quantité calculée par la base (sdNet) : aucune pour un lot de
+       produits différents, dont le texte est le poids brut. */
+    const q = sdNet(p);
+    const poidsTxt = q ? ` ${q.u === 'ml' ? 'Contenance' : 'Poids net'} : ${sdQtyFmt(q.q, q.u)}.` : '';
     const ld = {
       '@context': 'https://schema.org', '@type': 'Product',
       name: p.name_fr,
@@ -172,7 +168,7 @@ async function main() {
     if (/^\d{8,14}$/.test(String(p.ean || '').trim())) ld.gtin = String(p.ean).trim();
     const iso = isoPays(p.origin_fr);
     if (iso) ld.countryOfOrigin = iso;
-    if (q) ld.weight = { '@type': 'QuantitativeValue', value: Math.round(q.total * 1000 * 100) / 100, unitCode: q.liquid ? 'MLT' : 'GRM' };
+    if (q) ld.weight = { '@type': 'QuantitativeValue', value: q.q, unitCode: q.u === 'ml' ? 'MLT' : 'GRM' };
     if ((p.reviews_count || 0) > 0 && p.rating) {
       ld.aggregateRating = { '@type': 'AggregateRating', ratingValue: p.rating, reviewCount: p.reviews_count };
     }
@@ -226,7 +222,9 @@ async function main() {
     html = html.replace(/<h1 class="pdp-name" id="pdp-name">[^<]*<\/h1>/, `<h1 class="pdp-name" id="pdp-name">${escHtml(p.name_fr)}</h1>`);
     if (p.subtitle_fr) html = html.replace(/<div class="pdp-sub" id="pdp-sub"><\/div>/, `<div class="pdp-sub" id="pdp-sub">${escHtml(p.subtitle_fr)}</div>`);
     html = html.replace(/<span class="pdp-price" id="pdp-price"><\/span>/, `<span class="pdp-price" id="pdp-price">${prixFr(p.price)}</span>`);
-    if (p.weight) html = html.replace(/<div class="pdp-weight" id="pdp-weight" style="display:none;"><\/div>/, `<div class="pdp-weight" id="pdp-weight">${escHtml(String(p.weight))}</div>`);
+    // Même libellé que la fiche dynamique (sdNetLabel) : rien pour un lot.
+    const libQte = sdNetLabel(p);
+    if (libQte) html = html.replace(/<div class="pdp-weight" id="pdp-weight" style="display:none;"><\/div>/, `<div class="pdp-weight" id="pdp-weight">${escHtml(libQte)}</div>`);
     html = html.replace(/<p class="pdp-desc" id="pdp-desc"><\/p>/, `<p class="pdp-desc" id="pdp-desc">${escHtml(descFull)}</p>`);
     if (p.ingredients_fr) html = html.replace(/<div class="accordion" id="accordion"><\/div>/,
       `<div class="accordion" id="accordion"><div class="acc-item"><h2 class="acc-h">Ingrédients</h2><div class="acc-content">${escHtml(p.ingredients_fr)}${p.allergens_fr ? '<br>' + escHtml(p.allergens_fr) : ''}</div></div></div>`);

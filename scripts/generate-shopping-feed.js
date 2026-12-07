@@ -18,6 +18,7 @@ function get(url) {
   });
 }
 const lib = require('./lib/produits');
+const { sdUnitBase, sdLot } = require('./lib/quantites');
 const { slugify } = lib;
 const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /* La marque réelle (lib/produits). Les coffrets composés par la boutique ont
@@ -64,7 +65,10 @@ function titleOf(p) {
   const brand = brandOf(p);
   const known = !!lib.brandOf(p.name_fr, p);
   let name = (p.name_fr || '').replace(/\s+/g, ' ').trim();
-  const weight = String(p.weight || '').replace(/\s*gram(s)?$/i, ' g').replace(/(\d)\s*g$/i, '$1 g').trim();
+  /* Un lot (box, composition) n'a pas de poids dans le titre : son texte est
+     le poids brut, emballage compris (règle du titulaire), et se lirait comme
+     le contenu. Produit simple : le texte saisi, en libellé, sans calcul. */
+  const weight = sdLot(p) ? '' : String(p.weight || '').replace(/\s*gram(s)?$/i, ' g').replace(/(\d)\s*g$/i, '$1 g').trim();
   // Poids déjà dans le nom (« … 180g ») : on le retire pour le remettre au format commun en fin de titre.
   if (weight) name = name.replace(new RegExp('\\s*' + weight.replace(/\s/g, '').replace(/(\d+)/, '$1\\s*') + '\\s*$', 'i'), '').trim();
   // Marque en tête, une seule fois (« Pastilles … sans sucre Läkerol » → « Läkerol Pastilles … sans sucre »).
@@ -138,6 +142,17 @@ function pushLabel(p) {
   return p.is_bestseller ? 'bestseller' : p.is_new ? 'nouveaute' : 'standard';
 }
 
+/* ── Prix à l'unité (g:unit_pricing_measure / _base_measure) ────────
+   Seulement quand la base donne la quantité de référence du prix à l'unité
+   (quantite_prix_unitaire, poids égoutté compris ; migration 20261207200000) :
+   jamais depuis la quantité nette ni le texte. Lot de produits différents,
+   poids approximatif, ambigu ou absent : rien, Google ne calcule rien. */
+function unitPricingOf(p) {
+  const b = sdUnitBase(p);
+  if (!b) return null;
+  return { measure: `${Math.round(b.q * 100) / 100}${b.u}`, base: b.u === 'ml' ? '1l' : '1kg' };
+}
+
 async function main() {
   const data = await get(`${BASE}/api/products`);
   /* Art de la table compris (serviettes Marimekko, IHR…) : la marque est
@@ -155,9 +170,11 @@ async function main() {
     const price = (parseFloat(p.price) || 0).toFixed(2);
     const disc = discountOf(p);
     const catName = (p.categories && p.categories.name_fr) || '';
+    const up = unitPricingOf(p);
     const extra = [
       disc ? `    <g:sale_price>${disc.sale} EUR</g:sale_price>` : '',
       disc && disc.window ? `    <g:sale_price_effective_date>${disc.window}</g:sale_price_effective_date>` : '',
+      up ? `    <g:unit_pricing_measure>${up.measure}</g:unit_pricing_measure>\n    <g:unit_pricing_base_measure>${up.base}</g:unit_pricing_base_measure>` : '',
       catName ? `    <g:product_type>${esc(googleCat(p).startsWith('Home') ? 'Maison' : 'Épicerie')} &gt; ${esc(catName)}</g:product_type>` : '',
       `    <g:custom_label_1>${priceLabel(p)}</g:custom_label_1>`,
       `    <g:custom_label_2>${pushLabel(p)}</g:custom_label_2>`,
@@ -194,4 +211,4 @@ ${items}
   console.log(`✓ Flux Google Shopping généré : ${products.length} produits → google-shopping.xml`);
 }
 if (require.main === module) main().catch(e => { console.error('generate-shopping-feed failed:', e.message); process.exit(0); });
-module.exports = { titleOf };
+module.exports = { titleOf, unitPricingOf };
