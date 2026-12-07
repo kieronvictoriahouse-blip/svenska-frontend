@@ -23,7 +23,8 @@ async function ouvrir(t) {
   t.after(() => fixture.close());
   const browser = process.env.SC_RECETTE_BROWSER === 'webkit' ? await webkit.launch() : await chromium.launch(chromiumOptions());
   t.after(() => browser.close());
-  const context = await isolatedContext(browser, fixture.origin, { viewport: { width: 1280, height: 900 } });
+  // Ancien détail sous accord : il ne sert que lorsque les paniers en direct sont fermés.
+  const context = await isolatedContext(browser, fixture.origin, { viewport: { width: 1280, height: 900 }, siteConfig: { paniersOperationnels: '' } });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   return { fixture, page, envois };

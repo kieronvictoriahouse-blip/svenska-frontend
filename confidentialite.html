@@ -100,7 +100,7 @@
     <li>Données clients utilisées pour vous écrire (newsletter)&nbsp;: 3&nbsp;ans après votre dernier contact ou achat, sauf désinscription avant&nbsp;;</li>
     <li>Commandes dont le paiement n’a pas abouti&nbsp;: 3&nbsp;mois, puis anonymisées (voir <a href="/confidentialite#rappel-panier">ci-dessus</a>)&nbsp;;</li>
     <li>Mesure anonyme des paniers&nbsp;: état d’un panier sous son identifiant aléatoire, jusqu’au paiement ou au vidage et au plus 30&nbsp;jours après la dernière activité&nbsp;; compteurs anonymes par heure, 25&nbsp;mois&nbsp;; totaux anonymes par jour, 10&nbsp;ans&nbsp;;</li>
-    <li>Détail des paniers en cours, avec votre accord&nbsp;: 7&nbsp;jours au plus&nbsp;;</li>
+    <li>Détail des paniers en cours, avec votre accord&nbsp;: jusqu’au paiement ou au vidage, et 7&nbsp;jours au plus après la dernière modification&nbsp;;</li>
     <li>Messages envoyés via le formulaire de contact&nbsp;: le temps de traiter la demande, puis 3&nbsp;ans&nbsp;;</li>
     <li>Avis publiés&nbsp;: en ligne tant que le produit est vendu, puis supprimés au plus tard 3&nbsp;ans après&nbsp;;</li>
     <li>Suggestions de produit envoyées via le site&nbsp;: 1&nbsp;an&nbsp;;</li>
@@ -123,7 +123,7 @@
   <h3 id="cookies-accord">Avec votre accord</h3>
   <p>Avec votre accord uniquement, nous utilisons aussi&nbsp;:</p>
   <ul>
-    <li><strong>Suivi des paniers en cours</strong> (mesure d’audience) — le contenu de votre panier (articles, quantités, total), le type de page consultée, la langue et le type d’appareil, sous un identifiant aléatoire propre à ce panier, sans nom, e-mail ni adresse IP, et sans lien avec votre commande. Votre navigateur oublie cet identifiant dès le paiement&nbsp;; les données sont effacées au retrait de votre accord, et au plus tard après 7&nbsp;jours&nbsp;;</li>
+    <li><strong>Suivi des paniers en cours</strong> (mesure d’audience) — pour voir les paniers en cours et préparer le stock&nbsp;: les articles et quantités de votre panier, leur prix au catalogue, les ajouts et retraits avec leur heure, les dates de création et de dernière modification et le passage au paiement, sous un identifiant aléatoire propre à ce panier (stockage local «&nbsp;sd_panier_op&nbsp;»). Ni nom, ni e-mail, ni adresse IP, ni page consultée, ni langue, ni appareil, et aucun lien avec votre commande&nbsp;; rien n’est envoyé tant que le panier ne change pas. Ces données ne servent ni à la publicité ni à vous relancer. Elles sont effacées dès le paiement, quand vous videz le panier, au retrait de votre accord, et au plus tard 7&nbsp;jours après la dernière modification&nbsp;;</li>
     <li><strong>Google Analytics</strong> (mesure d’audience) — comprendre quelles pages et quels produits intéressent les visiteurs&nbsp;;</li>
     <li><strong>Google Ads</strong> (publicité) — mesurer l’efficacité de nos annonces et vous présenter nos produits sur d’autres sites&nbsp;;</li>
     <li><strong>Pixel Meta</strong> (publicité sur Facebook et Instagram), si nous l’activons — mêmes finalités que Google Ads.</li>
@@ -135,7 +135,7 @@
 </main>
 
 <div id="footer-root"></div>
-<script src="js/app.js?v=52"></script>
+<script src="js/app.js?v=53"></script>
 <script>initPage('');</script>
 <script>(function(){var _hr=document.getElementById("header-root");if(_hr&&typeof MutationObserver!=="undefined")new MutationObserver(function(){if(typeof updateCartBadge==="function")updateCartBadge();}).observe(_hr,{childList:true});})();</script>
 <script src="js/sd-api-client.js?v=18"></script>

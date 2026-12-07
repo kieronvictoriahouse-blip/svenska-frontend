@@ -44,8 +44,8 @@ async function ficheProduit(page, fixture, choix) {
   if (choix) await page.locator(`#sd-consent [data-c=${choix}]`).click();
 }
 
-test('Voie fermée par défaut : aucun envoi op, mesure et détail sous accord inchangés', async t => {
-  const { fixture, page, envois } = await ouvrir(t);
+test('Voie fermée (\'\') : aucun envoi op, mesure et détail sous accord inchangés', async t => {
+  const { fixture, page, envois } = await ouvrir(t, { paniersOperationnels: '' });
   await ficheProduit(page, fixture, 'granted');
   await page.locator('#btn-add-pdp').click();
   await attendreEnvoi(page, envois, x => x.panier && x.panier.items);
@@ -170,6 +170,12 @@ test('Mode « tous », refus des cookies : base sans accord ; l’opposition eff
   await page.evaluate(() => { cart[Object.keys(cart)[0]] += 1; saveCart(); });
   await page.waitForTimeout(2500);
   assert.equal(ops(envois).length, avant, 'plus rien après opposition');
+});
+
+test('Réglage livré : mode « accord »', async t => {
+  const { fixture, page } = await ouvrir(t);
+  await ficheProduit(page, fixture);
+  assert.equal(await page.evaluate(() => _sdOpMode()), 'accord');
 });
 
 test('Mode « tous », signal Global Privacy Control : aucun envoi op', async t => {
