@@ -336,8 +336,10 @@ function sdClearPaidCheckoutCart(orderId) {
       ni appareil, aucune trace d'une simple visite. Base « accord » si le
       visiteur a donné son accord ; en mode « tous », base « sans_accord »
       sauf opposition ou Global Privacy Control. Effacé au paiement, au
-      vidage, à l'opposition, au retrait de l'accord (mode « accord »),
-      oublié après 7 jours sans envoi.
+      vidage, au retrait de l'accord (mode « accord »), à l'opposition
+      (mode « tous »), à la fermeture de la voie ; oublié après 7 jours sans
+      envoi. Chaque état porte un numéro d'envoi croissant (n) : le serveur
+      ignore un état plus ancien que celui qu'il garde.
    Chaque voie part dans sa propre requête : aucune ne porte l'identifiant
    d'une autre. */
 var SD_MESURE_KEY = 'sd_mesure_panier';
@@ -470,8 +472,13 @@ function _sdOpLire() {
 }
 function _sdOp(action) {
   try {
-    if (!_sdSuiviActif() || !_sdOpMode()) return;
+    if (!_sdSuiviActif()) return;
     var rec = _sdOpLire();
+    if (!_sdOpMode()) {
+      // Voie fermée (réglage vide, retour arrière) : un identifiant resté là est oublié, son panier effacé.
+      if (rec) { localStorage.removeItem(SD_OP_KEY); _sdSuiviPoster({ v: 3, op: { pid: rec.pid, action: 'effacer' } }); }
+      return;
+    }
     if (action === 'paye') {
       if (rec) { localStorage.removeItem(SD_OP_KEY); _sdSuiviPoster({ v: 3, op: { pid: rec.pid, action: 'paye' } }); }
       return;
@@ -491,12 +498,15 @@ function _sdOp(action) {
       rec = { pid: crypto.randomUUID() };
     }
     var pid = rec.pid;
-    localStorage.setItem(SD_OP_KEY, JSON.stringify({ pid: pid, t: Date.now(), e: rec.e || '' }));
+    // Numéro d'envoi croissant pour ce panier : un état rejoué ou arrivé en retard est ignoré par le serveur.
+    var n = Math.min((Number(rec.n) || 0) + 1, 2147483647);
+    localStorage.setItem(SD_OP_KEY, JSON.stringify({ pid: pid, t: Date.now(), e: rec.e || '', n: n }));
     fetch(SD_SITE.api + '/api/paniers/live', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, keepalive: true,
-      body: JSON.stringify({ v: 3, op: { pid: pid, base: base, action: act, lignes: q } }) }).then(function (r) {
-      // Empreinte gardée seulement une fois l'état reçu : un envoi perdu repart au prochain passage.
+      body: JSON.stringify({ v: 3, op: { pid: pid, base: base, action: act, lignes: q, seq: n } }) }).then(function (r) {
+      // Empreinte gardée seulement une fois l'état reçu, et s'il est toujours le dernier envoyé :
+      // un envoi perdu repart au prochain passage.
       var cur = _sdOpLire();
-      if (r.ok && cur && cur.pid === pid) { cur.e = empreinte; localStorage.setItem(SD_OP_KEY, JSON.stringify(cur)); }
+      if (r.ok && cur && cur.pid === pid && cur.n === n) { cur.e = empreinte; localStorage.setItem(SD_OP_KEY, JSON.stringify(cur)); }
     }).catch(function () {});
   } catch (e) {}
 }
@@ -512,7 +522,7 @@ function _sdDetailRetire() {
 function _sdSuiviEnvoi(statut) {
   clearTimeout(_sdSuiviT); _sdSuiviT = null;
   _sdMesure(statut === 'paiement' ? 'paiement' : 'etat');
-  if (_sdOpMode()) { _sdDetailRetire(); _sdOp(statut); } else _sdDetail(statut);
+  if (_sdOpMode()) { _sdDetailRetire(); _sdOp(statut); } else { _sdOp(statut); _sdDetail(statut); }  // voie fermée : _sdOp n'efface qu'un reste
 }
 function _sdSuiviPaye() {
   try {

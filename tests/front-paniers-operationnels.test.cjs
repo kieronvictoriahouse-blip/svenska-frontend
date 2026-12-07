@@ -55,6 +55,25 @@ test('Voie fermée par défaut : aucun envoi op, mesure et détail sous accord i
   assert.equal(await page.evaluate(() => localStorage.getItem('sd_panier_op')), null);
 });
 
+test('Voie refermée (réglage vide, retour arrière) : un identifiant resté dans le navigateur est oublié et son panier effacé', async t => {
+  const { fixture, page, envois } = await ouvrir(t, { paniersOperationnels: '' });
+  const PID = '0b0b0b0b-1234-4abc-8def-0123456789ab';
+  await page.addInitScript(pid => {
+    if (!sessionStorage.getItem('init')) {
+      localStorage.setItem('sd_panier_op', JSON.stringify({ pid, t: Date.now(), e: 'accord|{}', n: 4 }));
+      sessionStorage.setItem('init', '1');
+    }
+  }, PID);
+  await ficheProduit(page, fixture, 'granted');
+  const eff = await attendreEnvoi(page, envois, x => x.op && x.op.action === 'effacer');
+  assert.deepEqual(eff.op, { pid: PID, action: 'effacer' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('sd_panier_op')), null);
+  await page.locator('#btn-add-pdp').click();
+  await attendreEnvoi(page, envois, x => x.panier && x.panier.items);
+  await page.waitForTimeout(1500);
+  assert.equal(ops(envois).length, 1, 'rien d’autre par la voie fermée');
+});
+
 test('Mode « accord », refus : ni op ni détail, mesure anonyme seule', async t => {
   const { fixture, page, envois } = await ouvrir(t, { paniersOperationnels: 'accord' });
   await ficheProduit(page, fixture, 'denied');
@@ -72,7 +91,8 @@ test('Mode « accord », accord donné : sa propre requête, son propre identifi
   const o = await attendreEnvoi(page, envois, x => x.op && x.op.lignes && x.op.lignes[product.id]);
   const m = await attendreEnvoi(page, envois, x => x.mesure && x.mesure.lignes && x.mesure.lignes[product.id]);
   assert.deepEqual(Object.keys(o).sort(), ['op', 'v']);
-  assert.deepEqual(Object.keys(o.op).sort(), ['action', 'base', 'lignes', 'pid'], 'ni prix, ni page, ni langue, ni appareil');
+  assert.deepEqual(Object.keys(o.op).sort(), ['action', 'base', 'lignes', 'pid', 'seq'], 'ni prix, ni page, ni langue, ni appareil');
+  assert.equal(o.op.seq, 1, 'premier envoi de ce panier');
   assert.equal(o.op.base, 'accord');
   assert.equal(o.op.action, 'etat');
   assert.deepEqual(o.op.lignes, { [product.id]: 1 });
@@ -100,6 +120,8 @@ test('Mode « accord », accord donné : sa propre requête, son propre identifi
   await page.evaluate(() => { cart[Object.keys(cart)[0]] += 1; saveCart(); });
   const deux = await attendreEnvoi(page, envois, x => x.op && x.op.lignes && x.op.lignes[product.id] === 2);
   assert.equal(deux.op.pid, o.op.pid);
+  assert.ok(deux.op.seq > o.op.seq, 'numéro d’envoi croissant, gardé d’une page à l’autre');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('sd_panier_op')).n), deux.op.seq);
 
   // Accord retiré : panier effacé côté serveur, identifiant oublié.
   await page.evaluate(() => {
@@ -119,6 +141,7 @@ test('Mode « accord » : passage au paiement, panier payé, panier vidé', asyn
   await page.evaluate(() => _sdSuiviEnvoi('paiement'));
   const p = await attendreEnvoi(page, envois, x => x.op && x.op.action === 'paiement');
   assert.equal(p.op.pid, o.op.pid);
+  assert.equal(p.op.seq, o.op.seq + 1);
   await page.evaluate(() => _sdSuiviPaye());
   const paye = await attendreEnvoi(page, envois, x => x.op && x.op.action === 'paye');
   assert.deepEqual(paye.op, { pid: o.op.pid, action: 'paye' });
@@ -126,6 +149,7 @@ test('Mode « accord » : passage au paiement, panier payé, panier vidé', asyn
   // Panier suivant, puis vidé : un autre identifiant, effacé au vidage.
   await page.evaluate(() => pdpAdd());
   const suivant = await attendreEnvoi(page, envois, x => x.op && x.op.action === 'etat' && x.op.pid !== o.op.pid);
+  assert.equal(suivant.op.seq, 1, 'nouveau panier, numérotation repartie de 1');
   await page.evaluate(() => { Object.keys(cart).forEach(k => delete cart[k]); saveCart(); });
   const vide = await attendreEnvoi(page, envois, x => x.op && x.op.action === 'effacer');
   assert.equal(vide.op.pid, suivant.op.pid);
