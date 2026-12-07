@@ -401,6 +401,8 @@ footer { background:var(--midnight); color:rgba(255,255,255,0.72); padding:64px 
 .btn-moss:hover { background:var(--heather-mid); }
 .btn-outline-dark { display:inline-block; background:transparent; color:var(--heather-text); border:1px solid var(--heather-text); padding:13px 32px; font-family:var(--font-ui); font-size:11px; letter-spacing:2px; text-transform:uppercase; border-radius:1px; transition:all 0.2s; }
 .btn-outline-dark:hover { background:var(--heather-text); color:var(--snow); }
+/* Un bouton caché reste caché : display:inline-block l'emportait sur [hidden] (cadre vide sous le panier). */
+.btn-outline-dark[hidden] { display:none; }
 
 /* ── PRODUCT CARD ── */
 .prod-card { background:var(--snow); border:1px solid var(--linen); transition:border-color 0.25s, box-shadow 0.25s, transform 0.25s; position:relative; overflow:hidden; }
