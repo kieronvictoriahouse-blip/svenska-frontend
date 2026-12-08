@@ -135,6 +135,10 @@ test('Un accord ancien (Google Analytics seul) ne déclenche pas le détail', as
 test('Accord donné devant le bandeau : détail dans sa propre requête, autre identifiant, effacé au retrait', async t => {
   const { fixture, page, envois } = await ouvrir(t);
   await ficheProduit(page, fixture, null);
+  assert.match(
+    await page.locator('#sd-consent .sdc-text').first().innerText(),
+    /Même sans votre accord, nous enregistrons le contenu de votre panier en cours pour gérer la boutique \(jamais pour la publicité\), et vous pouvez vous y opposer dans « Personnaliser »\./,
+  );
   await page.locator('#sd-consent [data-c=customise]').click();
   assert.match(await page.locator('#sd-consent .sdc-note').innerText(), /Même sans votre accord, nous enregistrons le contenu de votre panier en cours/);
   await page.locator('#sd-consent [data-c=granted]').click();
