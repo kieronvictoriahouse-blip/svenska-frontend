@@ -17,7 +17,11 @@ window.SD_SITE=Object.assign({
   /* Paniers en direct (voie 3 plus bas) : '' = fermée ; 'accord' = visiteurs
      qui ont accepté la mesure d'audience ; 'tous' = aussi sans accord, sauf
      opposition. Le serveur doit être ouvert au même niveau. */
-  paniersOperationnels:'accord'
+  paniersOperationnels:'accord',
+  /* Bouton « Commander ce produit » sur la fiche (sd-produit.js). Activé le
+     8/12 avec l'accord du titulaire, après la recette Conversion. Retrait :
+     remettre false. */
+  conversionDirectPurchase:true
 },window.SD_SITE||{});
 /* fetch vers l'API de la boutique. Swedish Cravings : URL inchangée, octet
    pour octet (caches). Autre vitrine : ?boutique=<id> ajouté aux appels API. */
