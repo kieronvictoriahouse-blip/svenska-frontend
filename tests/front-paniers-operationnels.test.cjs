@@ -175,6 +175,24 @@ test('Mode « tous », refus des cookies : base sans accord ; l’opposition eff
   assert.equal(ops(envois).length, avant, 'plus rien après opposition');
 });
 
+test('Mode « tous », cookies acceptés : l’opposition efface et arrête aussi (audience gardée)', async t => {
+  const { fixture, page, envois } = await ouvrir(t, { paniersOperationnels: 'tous' });
+  await ficheProduit(page, fixture, 'granted');
+  await page.locator('#btn-add-pdp').click();
+  const o = await attendreEnvoi(page, envois, x => x.op && x.op.lignes && x.op.lignes[product.id]);
+  assert.equal(o.op.base, 'accord');
+  await page.evaluate(() => window.sdCookieSettings());
+  await page.locator('#sd-consent [data-c=opposition]').click();
+  const eff = await attendreEnvoi(page, envois, x => x.op && x.op.action === 'effacer');
+  assert.equal(eff.op.pid, o.op.pid);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('sd_consent_v2')).audience), 'granted', 'l’accord audience reste tel quel');
+  assert.equal(await page.evaluate(() => localStorage.getItem('sd_panier_op')), null);
+  const avant = ops(envois).length;
+  await page.evaluate(() => { cart[Object.keys(cart)[0]] += 1; saveCart(); });
+  await page.waitForTimeout(2500);
+  assert.equal(ops(envois).length, avant, 'plus rien après opposition, même avec l’audience acceptée');
+});
+
 test('Réglage livré : mode « tous » (Paniers en cours, après décision écrite du titulaire)', async t => {
   const { fixture, page } = await ouvrir(t);
   await ficheProduit(page, fixture);

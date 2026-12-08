@@ -495,8 +495,10 @@ function _sdOpMode() {
   return m === 'accord' || m === 'tous' ? m : null;
 }
 function _sdOpBase() {
-  if (_sdSuiviAccord()) return 'accord';
-  return _sdOpMode() === 'tous' && !_sdMesureOpposee() ? 'sans_accord' : null;
+  // Mode « tous » : ce suivi repose sur l'intérêt légitime (bandeau du 8/12) ; l'opposition l'arrête
+  // toujours, que l'audience soit acceptée ou non. La base dit seulement si un accord ancien existe.
+  if (_sdOpMode() === 'tous') return _sdMesureOpposee() ? null : (_sdSuiviAccord() ? 'accord' : 'sans_accord');
+  return _sdSuiviAccord() ? 'accord' : null;
 }
 function _sdOpLire() {
   try {

@@ -392,26 +392,26 @@
   var TXT = {
     fr: {
       title: 'Cookies',
-      description: 'Avec votre accord, Google Analytics mesure l’utilisation du site et nous suivons le contenu de votre panier en cours, sans lien avec votre identité. Vous pouvez choisir séparément les cookies publicitaires, utilisés pour mesurer les annonces et les personnaliser lorsque les services publicitaires sont activés. Modifiez votre choix via « Cookies » en bas de page.',
+      description: 'Avec votre accord, Google Analytics mesure l’utilisation du site. Vous pouvez choisir séparément les cookies publicitaires, utilisés pour mesurer les annonces et les personnaliser lorsque les services publicitaires sont activés. Modifiez votre choix via « Cookies » en bas de page.',
       accept: 'Tout accepter', refuse: 'Tout refuser', details: 'En savoir plus', customise: 'Personnaliser',
-      save: 'Enregistrer mes choix', audience: 'Mesure d’audience (Google Analytics, paniers en cours)', ads: 'Publicité (Google Ads si activé)',
-      mesure: 'Sans accord, nous comptons les paniers de façon anonyme (statistiques de la boutique, sans lien avec vous ni avec votre commande).',
+      save: 'Enregistrer mes choix', audience: 'Mesure d’audience (Google Analytics)', ads: 'Publicité (Google Ads si activé)',
+      mesure: 'Même sans votre accord, nous enregistrons le contenu de votre panier en cours (articles, quantités, prix, heures), sans lien avec vous ni avec votre commande, pour gérer la boutique et le stock, et nous en tirons des statistiques anonymes. Conservé 7 jours au plus après la dernière activité, jamais utilisé pour la publicité. Vous pouvez vous y opposer.',
       opposer: 'Je m’y oppose', reprendre: 'Ne plus m’y opposer', gpc: 'Votre navigateur s’y oppose (Global Privacy Control).'
     },
     en: {
       title: 'Cookies',
-      description: 'With your permission, Google Analytics measures how the site is used and we follow the contents of your current basket, without linking it to you. You can make a separate choice about cookies for measuring and personalising ads when advertising services are enabled. Change your choice using “Cookies” at the bottom of the page.',
+      description: 'With your permission, Google Analytics measures how the site is used. You can make a separate choice about cookies for measuring and personalising ads when advertising services are enabled. Change your choice using “Cookies” at the bottom of the page.',
       accept: 'Accept all', refuse: 'Decline all', details: 'Learn more', customise: 'Customise',
-      save: 'Save my choices', audience: 'Analytics (Google Analytics, current baskets)', ads: 'Advertising (Google Ads if enabled)',
-      mesure: 'Without your permission, we only count baskets anonymously (shop statistics, not linked to you or your order).',
+      save: 'Save my choices', audience: 'Analytics (Google Analytics)', ads: 'Advertising (Google Ads if enabled)',
+      mesure: 'Even without your permission, we record the contents of your current basket (items, quantities, prices, times), not linked to you or your order, to run the shop and manage stock, and we draw anonymous statistics from it. Kept for 7 days at most after the last activity, never used for advertising. You can object.',
       opposer: 'I object', reprendre: 'Stop objecting', gpc: 'Your browser objects (Global Privacy Control).'
     },
     sv: {
       title: 'Cookies',
-      description: 'Med ditt samtycke mäter Google Analytics hur webbplatsen används och vi följer innehållet i din pågående kundvagn, utan koppling till dig. Du kan välja separat om kakor får användas för att mäta och anpassa annonser när annonstjänsterna är aktiverade. Ändra ditt val via ”Cookies” längst ner på sidan.',
+      description: 'Med ditt samtycke mäter Google Analytics hur webbplatsen används. Du kan välja separat om kakor får användas för att mäta och anpassa annonser när annonstjänsterna är aktiverade. Ändra ditt val via ”Cookies” längst ner på sidan.',
       accept: 'Acceptera alla', refuse: 'Avböj alla', details: 'Läs mer', customise: 'Anpassa',
-      save: 'Spara mina val', audience: 'Besöksstatistik (Google Analytics, pågående kundvagnar)', ads: 'Annonsering (Google Ads om aktiverat)',
-      mesure: 'Utan ditt samtycke räknar vi bara kundvagnar anonymt (butiksstatistik, utan koppling till dig eller din beställning).',
+      save: 'Spara mina val', audience: 'Besöksstatistik (Google Analytics)', ads: 'Annonsering (Google Ads om aktiverat)',
+      mesure: 'Även utan ditt samtycke registrerar vi innehållet i din pågående kundvagn (varor, antal, priser, tider), utan koppling till dig eller din beställning, för att sköta butiken och lagret, och vi tar fram anonym statistik. Sparas högst 7 dagar efter den senaste aktiviteten och används aldrig för annonsering. Du kan invända.',
       opposer: 'Jag motsätter mig', reprendre: 'Sluta motsätta mig', gpc: 'Din webbläsare motsätter sig (Global Privacy Control).'
     }
   };

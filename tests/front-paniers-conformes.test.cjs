@@ -1,5 +1,5 @@
-// Paniers : mesure anonyme pour tous (sauf opposition), détail seulement avec
-// l'accord donné devant le bandeau qui le mentionne. Deux voies, deux requêtes.
+// Mode historique, avec les paniers opérationnels désactivés.
+// La mesure anonyme et le détail sous accord partent dans deux requêtes.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { createRequire } = require('node:module');
@@ -135,7 +135,8 @@ test('Un accord ancien (Google Analytics seul) ne déclenche pas le détail', as
 test('Accord donné devant le bandeau : détail dans sa propre requête, autre identifiant, effacé au retrait', async t => {
   const { fixture, page, envois } = await ouvrir(t);
   await ficheProduit(page, fixture, null);
-  assert.match(await page.locator('#sd-consent').innerText(), /panier en cours/);
+  await page.locator('#sd-consent [data-c=customise]').click();
+  assert.match(await page.locator('#sd-consent .sdc-note').innerText(), /Même sans votre accord, nous enregistrons le contenu de votre panier en cours/);
   await page.locator('#sd-consent [data-c=granted]').click();
   await page.locator('#btn-add-pdp').click();
   const d = await attendreEnvoi(page, envois, x => x.panier && x.panier.items);
