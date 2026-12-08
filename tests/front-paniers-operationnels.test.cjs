@@ -146,13 +146,16 @@ test('Mode « accord » : passage au paiement, panier payé, panier vidé', asyn
   const paye = await attendreEnvoi(page, envois, x => x.op && x.op.action === 'paye');
   assert.deepEqual(paye.op, { pid: o.op.pid, action: 'paye' });
   assert.equal(await page.evaluate(() => localStorage.getItem('sd_panier_op')), null);
-  // Panier suivant, puis vidé : un autre identifiant, effacé au vidage.
+  // Panier suivant, puis vidé : un autre identifiant ; au vidage, un dernier état sans article
+  // (étape « vide » côté serveur, Paniers en cours du 8/12), puis l'identifiant est oublié.
   await page.evaluate(() => pdpAdd());
   const suivant = await attendreEnvoi(page, envois, x => x.op && x.op.action === 'etat' && x.op.pid !== o.op.pid);
   assert.equal(suivant.op.seq, 1, 'nouveau panier, numérotation repartie de 1');
   await page.evaluate(() => { Object.keys(cart).forEach(k => delete cart[k]); saveCart(); });
-  const vide = await attendreEnvoi(page, envois, x => x.op && x.op.action === 'effacer');
-  assert.equal(vide.op.pid, suivant.op.pid);
+  const vide = await attendreEnvoi(page, envois, x => x.op && x.op.pid === suivant.op.pid && x.op.lignes && !Object.keys(x.op.lignes).length);
+  assert.deepEqual(vide.op, { pid: suivant.op.pid, base: 'accord', action: 'etat', lignes: {}, seq: suivant.op.seq + 1 });
+  assert.equal(await page.evaluate(() => localStorage.getItem('sd_panier_op')), null);
+  assert.ok(!envois.some(x => x.op && x.op.pid === suivant.op.pid && x.op.action === 'effacer'), 'un panier vidé n’est plus effacé');
 });
 
 test('Mode « tous », refus des cookies : base sans accord ; l’opposition efface et arrête', async t => {

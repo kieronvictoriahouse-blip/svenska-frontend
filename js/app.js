@@ -367,11 +367,13 @@ function sdClearPaidCheckoutCart(orderId) {
       par le serveur), et seulement quand l'état change : aucune page, langue
       ni appareil, aucune trace d'une simple visite. Base « accord » si le
       visiteur a donné son accord ; en mode « tous », base « sans_accord »
-      sauf opposition ou Global Privacy Control. Effacé au paiement, au
-      vidage, au retrait de l'accord (mode « accord »), à l'opposition
-      (mode « tous »), à la fermeture de la voie ; oublié après 7 jours sans
-      envoi. Chaque état porte un numéro d'envoi croissant (n) : le serveur
-      ignore un état plus ancien que celui qu'il garde.
+      sauf opposition ou Global Privacy Control. Au paiement et au vidage,
+      l'identifiant est oublié et le serveur garde le panier aux étapes
+      « converti » ou « vide » (écran Paniers en cours, 7 jours au plus) ;
+      effacé au retrait de l'accord (mode « accord »), à l'opposition
+      (mode « tous ») et à la fermeture de la voie ; oublié après 7 jours
+      sans envoi. Chaque état porte un numéro d'envoi croissant (n) : le
+      serveur ignore un état plus ancien que celui qu'il garde.
    Chaque voie part dans sa propre requête : aucune ne porte l'identifiant
    d'une autre. */
 var SD_MESURE_KEY = 'sd_mesure_panier';
@@ -516,9 +518,18 @@ function _sdOp(action) {
       return;
     }
     var q = _sdSuiviQuantites(cart), base = _sdOpBase();
-    if (!base || !Object.keys(q).length) {
-      // Opposition, accord retiré ou panier vidé : effacé côté serveur, identifiant oublié.
+    if (!base) {
+      // Opposition ou accord retiré : effacé côté serveur, identifiant oublié.
       if (rec) { localStorage.removeItem(SD_OP_KEY); _sdSuiviPoster({ v: 3, op: { pid: rec.pid, action: 'effacer' } }); }
+      return;
+    }
+    if (!Object.keys(q).length) {
+      // Panier vidé : un dernier état sans article (le serveur le garde à l'étape « vide »,
+      // écran Paniers en cours), puis identifiant oublié : le panier suivant en reçoit un autre.
+      if (rec) {
+        localStorage.removeItem(SD_OP_KEY);
+        _sdSuiviPoster({ v: 3, op: { pid: rec.pid, base: base, action: 'etat', lignes: {}, seq: Math.min((Number(rec.n) || 0) + 1, 2147483647) } });
+      }
       return;
     }
     var act = action === 'paiement' ? 'paiement' : 'etat';
