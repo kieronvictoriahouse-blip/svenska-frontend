@@ -16,8 +16,10 @@ window.SD_SITE=Object.assign({
   waNumber:'33625536443',
   /* Paniers en direct (voie 3 plus bas) : '' = fermée ; 'accord' = visiteurs
      qui ont accepté la mesure d'audience ; 'tous' = aussi sans accord, sauf
-     opposition. Le serveur doit être ouvert au même niveau. */
-  paniersOperationnels:'accord',
+     opposition. Le serveur doit être ouvert au même niveau (PANIERS_OP_MODE
+     posé AVANT ce déploiement). 'tous' : décision écrite du titulaire après
+     la recette de l'écran Paniers en cours (fiche du 8/12). */
+  paniersOperationnels:'tous',
   /* Bouton « Commander ce produit » sur la fiche (sd-produit.js). Activé le
      8/12 avec l'accord du titulaire, après la recette Conversion. Retrait :
      remettre false. */

@@ -175,10 +175,10 @@ test('Mode « tous », refus des cookies : base sans accord ; l’opposition eff
   assert.equal(ops(envois).length, avant, 'plus rien après opposition');
 });
 
-test('Réglage livré : mode « accord »', async t => {
+test('Réglage livré : mode « tous » (Paniers en cours, après décision écrite du titulaire)', async t => {
   const { fixture, page } = await ouvrir(t);
   await ficheProduit(page, fixture);
-  assert.equal(await page.evaluate(() => _sdOpMode()), 'accord');
+  assert.equal(await page.evaluate(() => _sdOpMode()), 'tous');
 });
 
 test('Mode « tous », signal Global Privacy Control : aucun envoi op', async t => {
