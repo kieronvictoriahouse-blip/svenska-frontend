@@ -726,11 +726,11 @@ function sdAfficherPrecommande(p){
    Pour une autre pause : changer les dates et les textes. */
 var SD_PAUSE={annonce:'2026-12-09',du:'2026-12-10',au:'2026-12-14',
   mot:{
-    fr:'Petite pause : nous partons quelques jours ! Les commandes passées du jeudi 10 au lundi 14 décembre inclus seront expédiées le mardi 15 décembre. Vous pouvez commander comme d’habitude. Merci de votre patience, et à très vite !',
-    en:'A little break: we’re away for a few days! Orders placed from Thursday 10 to Monday 14 December inclusive will ship on Tuesday 15 December. You can order as usual. Thank you for your patience, see you very soon!',
-    sv:'En liten paus: vi är borta några dagar! Beställningar som görs torsdag 10 till och med måndag 14 december skickas tisdag 15 december. Du kan beställa som vanligt. Tack för ditt tålamod, vi hörs snart!'},
+    fr:'Les commandes passées du jeudi 10 au lundi 14 décembre inclus seront expédiées le mardi 15 décembre.',
+    en:'Orders placed from Thursday 10 to Monday 14 December inclusive will ship on Tuesday 15 December.',
+    sv:'Beställningar som görs torsdag 10 till och med måndag 14 december skickas tisdag 15 december.'},
   envoi:{fr:'Expédition le mardi 15 décembre',en:'Ships on Tuesday 15 December',sv:'Skickas tisdag 15 december'},
-  etape:{fr:'Nous sommes en courte pause : votre colis sera préparé et expédié le mardi 15 décembre.',en:'We’re on a short break: your parcel will be packed and shipped on Tuesday 15 December.',sv:'Vi har en kort paus: ditt paket packas och skickas tisdag 15 december.'}};
+  etape:{fr:'Votre colis sera préparé et expédié le mardi 15 décembre.',en:'Your parcel will be packed and shipped on Tuesday 15 December.',sv:'Ditt paket packas och skickas tisdag 15 december.'}};
 /* avance = true : période du mot (dès l'annonce) ; sinon commandes concernées */
 function sdPauseActive(avance){var t=_sdToday();return t>=(avance?SD_PAUSE.annonce:SD_PAUSE.du)&&t<=SD_PAUSE.au;}
 function sdPauseTexte(k){var o=SD_PAUSE[k];return o[LANG]||o.fr;}
