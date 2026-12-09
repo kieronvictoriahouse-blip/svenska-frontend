@@ -718,6 +718,36 @@ function sdAfficherPrecommande(p){
     ?_sdT('Votre panier contient un article en pré-commande : toute la commande partira ensemble, à partir du '+d+'.','Your cart contains a pre-order item: the whole order will ship together, from '+d+'.','Din varukorg innehåller en förbeställd vara: hela beställningen skickas tillsammans, från '+d+'.')
     :_sdT('Votre panier contient un article en pré-commande : toute la commande partira ensemble, dès sa réception.','Your cart contains a pre-order item: the whole order will ship together, as soon as it arrives.','Din varukorg innehåller en förbeställd vara: hela beställningen skickas tillsammans, så snart den kommer.');
 }
+/* Pause des expéditions (dates de Paris). Les commandes passées du jeudi 10
+   au lundi 14 décembre 2026 partent le mardi 15. Le mot s'affiche sur
+   l'accueil et dans le panier dès le 9 (on prévient avant), puis disparaît
+   seul après le 14. Du 10 au 14, le panier et la page de confirmation
+   annoncent l'expédition du 15 au lieu de « sous 24 à 48 h ».
+   Pour une autre pause : changer les dates et les textes. */
+var SD_PAUSE={annonce:'2026-12-09',du:'2026-12-10',au:'2026-12-14',
+  mot:{
+    fr:'Petite pause : nous partons quelques jours ! Les commandes passées du jeudi 10 au lundi 14 décembre inclus seront expédiées le mardi 15 décembre. Vous pouvez commander comme d’habitude. Merci de votre patience, et à très vite !',
+    en:'A little break: we’re away for a few days! Orders placed from Thursday 10 to Monday 14 December inclusive will ship on Tuesday 15 December. You can order as usual. Thank you for your patience, see you very soon!',
+    sv:'En liten paus: vi är borta några dagar! Beställningar som görs torsdag 10 till och med måndag 14 december skickas tisdag 15 december. Du kan beställa som vanligt. Tack för ditt tålamod, vi hörs snart!'},
+  envoi:{fr:'Expédition le mardi 15 décembre',en:'Ships on Tuesday 15 December',sv:'Skickas tisdag 15 december'},
+  etape:{fr:'Nous sommes en courte pause : votre colis sera préparé et expédié le mardi 15 décembre.',en:'We’re on a short break: your parcel will be packed and shipped on Tuesday 15 December.',sv:'Vi har en kort paus: ditt paket packas och skickas tisdag 15 december.'}};
+/* avance = true : période du mot (dès l'annonce) ; sinon commandes concernées */
+function sdPauseActive(avance){var t=_sdToday();return t>=(avance?SD_PAUSE.annonce:SD_PAUSE.du)&&t<=SD_PAUSE.au;}
+function sdPauseTexte(k){var o=SD_PAUSE[k];return o[LANG]||o.fr;}
+function sdAfficherPause(){
+  if(!sdPauseActive(true)||document.getElementById('sd-pause-note'))return;
+  var panier=document.getElementById('cart-page-root');
+  var ancre=panier||(document.querySelector('main.home-main')&&document.querySelector('body > .hero'));
+  if(!ancre||!ancre.parentNode)return;
+  var n=document.createElement('div');n.id='sd-pause-note';n.setAttribute('role','note');
+  n.style.cssText=panier
+    ?'margin:0 0 20px;padding:14px 18px;background:color-mix(in srgb,var(--lingon) 9%,var(--snow));border:1px solid color-mix(in srgb,var(--lingon) 35%,var(--snow));border-radius:1px;font-family:var(--font-body);font-size:16px;line-height:1.55;color:var(--slate);'
+    :'padding:14px 20px;background:color-mix(in srgb,var(--lingon) 9%,var(--snow));border-bottom:1px solid color-mix(in srgb,var(--lingon) 35%,var(--snow));text-align:center;font-family:var(--font-body);font-size:17px;line-height:1.5;color:var(--slate);';
+  n.innerHTML=_sdTri('p',SD_PAUSE.mot);
+  n.firstChild.style.cssText='max-width:780px;margin:0 auto;text-wrap:pretty;';
+  ancre.parentNode.insertBefore(n,ancre);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sdAfficherPause);else sdAfficherPause();
 /* Affiche le recalage DANS la page panier (plus d'alerte bloquante du
    navigateur), et dit clairement que les commandes déjà passées ne sont
    pas touchées : seul le panier en cours est ajusté. */

@@ -75,8 +75,10 @@ function _scRender() {
   const heading = document.getElementById('sc-next-t');
   heading.hidden = !confirmed;
   const steps = pickup ? T_SUCCESS.stepsPickup : T_SUCCESS.stepsRelay;
+  // Pause des expéditions (app.js, SD_PAUSE) : l'étape « sous 24 à 48 h » dit la date d'envoi.
+  const pause = !pickup && typeof sdPauseActive === 'function' && sdPauseActive();
   document.getElementById('sc-steps').innerHTML = confirmed
-    ? _t(steps).map(function (s) { return '<li>' + _esc(s) + '</li>'; }).join('') : '';
+    ? _t(steps).map(function (s, i) { return '<li>' + _esc(pause && i === 1 ? sdPauseTexte('etape') : s) + '</li>'; }).join('') : '';
 
   var recap = document.getElementById('sc-recap');
   if (_scState === 'loading') {
