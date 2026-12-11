@@ -723,8 +723,9 @@ function sdAfficherPrecommande(p){
    l'accueil et dans le panier dès le 9 (on prévient avant), puis disparaît
    seul après le 14. Du 10 au 14, le panier et la page de confirmation
    annoncent l'expédition du 15 au lieu de « sous 24 à 48 h ».
-   Pour une autre pause : changer les dates et les textes. */
-var SD_PAUSE={annonce:'2026-12-09',du:'2026-12-10',au:'2026-12-14',
+   Pour une autre pause : changer les dates et les textes, et remettre actif à true.
+   actif:false coupe tout (mot, ligne du panier, étape de confirmation). */
+var SD_PAUSE={actif:false,annonce:'2026-12-09',du:'2026-12-10',au:'2026-12-14',
   mot:{
     fr:'Les commandes passées du jeudi 10 au lundi 14 décembre inclus seront expédiées le mardi 15 décembre.',
     en:'Orders placed from Thursday 10 to Monday 14 December inclusive will ship on Tuesday 15 December.',
@@ -732,7 +733,7 @@ var SD_PAUSE={annonce:'2026-12-09',du:'2026-12-10',au:'2026-12-14',
   envoi:{fr:'Expédition le mardi 15 décembre',en:'Ships on Tuesday 15 December',sv:'Skickas tisdag 15 december'},
   etape:{fr:'Votre colis sera préparé et expédié le mardi 15 décembre.',en:'Your parcel will be packed and shipped on Tuesday 15 December.',sv:'Ditt paket packas och skickas tisdag 15 december.'}};
 /* avance = true : période du mot (dès l'annonce) ; sinon commandes concernées */
-function sdPauseActive(avance){var t=_sdToday();return t>=(avance?SD_PAUSE.annonce:SD_PAUSE.du)&&t<=SD_PAUSE.au;}
+function sdPauseActive(avance){if(!SD_PAUSE.actif)return false;var t=_sdToday();return t>=(avance?SD_PAUSE.annonce:SD_PAUSE.du)&&t<=SD_PAUSE.au;}
 function sdPauseTexte(k){var o=SD_PAUSE[k];return o[LANG]||o.fr;}
 function sdAfficherPause(){
   if(!sdPauseActive(true)||document.getElementById('sd-pause-note'))return;
