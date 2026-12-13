@@ -73,20 +73,23 @@
   }
 
   /* ── Quand se montrer ─────────────────────────────────────────── */
-  function ficheMobile() {
-    return /\/produit(?:\.html|\/|$)/i.test(location.pathname)
-      && window.matchMedia && matchMedia('(max-width: 760px)').matches;
-  }
+  /* Téléphone (même seuil que la feuille de style) : la carte ne s'ouvre
+     jamais d'elle-même, elle masquait la grille et les prix (CCRB 13/12) ;
+     seul l'onglet apparaît. Sur une fiche produit, rien : l'onglet
+     couvrait le prix au premier écran. */
+  function petitEcran() { return !!(window.matchMedia && matchMedia('(max-width: 767px)').matches); }
+  function ficheMobile() { return /\/produit(?:\.html|\/|$)/i.test(location.pathname) && petitEcran(); }
 
   function lancer() {
     items = relier();
     if (!items.length) return;
+    if (ficheMobile()) return;
     var vu = lsGet(VU) === data.cle;
     var etat = ssGet(ETAT);
     if (vu && etat !== 'tab:' + data.cle) return;          // déjà vu lors d'une visite précédente
     construire();
-    if (ficheMobile() || vu) montrerOnglet();
-    else attendre(function () { if (ficheMobile()) montrerOnglet(); else ouvrir(true); });
+    if (vu) montrerOnglet();
+    else attendre(function () { if (petitEcran()) montrerOnglet(); else ouvrir(true); });
     window.addEventListener('sdapi:ready', rafraichir);     // prix et stock à jour
     window.addEventListener('sd:lang', function () { if (built) { remplir(); } });
   }

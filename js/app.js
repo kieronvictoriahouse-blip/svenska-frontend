@@ -1324,7 +1324,7 @@ function renderWhatsAppBubble(){
    Chargée après la page (js/sd-arrivage.js), qui ne fait rien s'il n'y a
    pas d'arrivage en cours. Données : /api/arrivage, remplies toutes seules
    par les tickets de caisse et les réceptions du back-office. */
-function sdLoadArrivage(){if(window._sdArrivageLoad)return;window._sdArrivageLoad=true;var go=function(){var s=document.createElement('script');s.src='/js/sd-arrivage.js?v=2';s.async=true;document.body.appendChild(s);};if('requestIdleCallback' in window)requestIdleCallback(go,{timeout:2500});else setTimeout(go,1200);}
+function sdLoadArrivage(){if(window._sdArrivageLoad)return;window._sdArrivageLoad=true;var go=function(){var s=document.createElement('script');s.src='/js/sd-arrivage.js?v=3';s.async=true;document.body.appendChild(s);};if('requestIdleCallback' in window)requestIdleCallback(go,{timeout:2500});else setTimeout(go,1200);}
 
 /* ── Panier non validé : message d'aide + WhatsApp Victoria ────────────
    Quand le client RESSORT de Stripe sans avoir payé (il est renvoyé sur le
