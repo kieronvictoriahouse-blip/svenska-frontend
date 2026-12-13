@@ -129,12 +129,34 @@
   } catch (e) {}
   window.sdInternal = internal;
 
-  function routePath() {
-    var path = location.pathname.replace(/\.html$/, '').replace(/\/$/, '');
-    if (path === '/index') return '/';
-    if (path.indexOf('/produit/') === 0) return '/produit';
-    if (/^\/(boutique|produit|panier|success|compte|recettes|avis|livraison|faq|contact|confidentialite)$/.test(path)) return path;
-    return '/';
+  /* Adresse et provenance envoyées à GA4 (correctif 13/12/2026, audit P0 v2).
+     Depuis PR06, chaque page était réduite à une route générique et la provenance
+     vidée : tout le trafic apparaissait en « Direct » et les campagnes disparaissaient.
+     On envoie maintenant le vrai chemin, plus les seuls paramètres de campagne. Les
+     autres paramètres (numéro de commande, jeton de reprise, e-mail…) et le fragment
+     ne partent jamais. La provenance n'est gardée que pour un site extérieur, réduite
+     à son origine et son chemin. Stripe est exclu : le retour de paiement ne doit pas
+     devenir la source de la visite. */
+  var CAMPAIGN_PARAM = /^(utm_(source|medium|campaign|term|content|id)|gclid|gbraid|wbraid|gad_source|gad_campaignid|srsltid|fbclid|msclkid)$/;
+  function pageLocation() {
+    var path = location.pathname || '/';
+    var kept = [];
+    try {
+      new URLSearchParams(location.search).forEach(function (value, key) {
+        if (CAMPAIGN_PARAM.test(key)) kept.push(encodeURIComponent(key) + '=' + encodeURIComponent(value).slice(0, 200));
+      });
+    } catch (e) {}
+    return location.origin + path + (kept.length ? '?' + kept.join('&') : '');
+  }
+  function pageReferrer() {
+    try {
+      if (!document.referrer) return '';
+      var ref = new URL(document.referrer);
+      if (ref.origin === location.origin) return '';
+      if (/(^|\.)stripe\.com$/i.test(ref.hostname)) return '';
+      if (ref.protocol !== 'https:' && ref.protocol !== 'http:') return '';
+      return ref.origin + ref.pathname;
+    } catch (e) { return ''; }
   }
 
   function selectedFields(source, keys) {
@@ -165,8 +187,8 @@
       });
     }
     data.send_to = audience ? GA4_ID : ADS_DESTINATION;
-    data.page_location = location.origin + routePath();
-    data.page_referrer = '';
+    data.page_location = pageLocation();
+    data.page_referrer = pageReferrer();
     if (!googleReady) {
       queuedWhileLoading.push({ purpose: audience ? 'audience' : 'publicite', entry: enqueue('event', event, data) });
     } else {
@@ -296,7 +318,7 @@
     };
     if (!googleReady && queuedConsent) queuedConsent[2] = consent;
     else queuedConsent = enqueue('consent', 'update', consent);
-    var pageContext = { page_location: location.origin + routePath(), page_referrer: '' };
+    var pageContext = { page_location: pageLocation(), page_referrer: pageReferrer() };
     if (audience) {
       var audienceSettings = Object.assign({
         send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false

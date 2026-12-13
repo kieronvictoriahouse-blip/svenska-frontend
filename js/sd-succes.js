@@ -266,5 +266,20 @@ initPage('');
   try { localStorage.removeItem('sd_purch_' + orderId); } catch (e) {}
   if (_scState === 'ok' && requested.length && typeof window.sdRecordReceiptPurchase === 'function') {
     await window.sdRecordReceiptPurchase(order, requested);
+  } else if (_scState === 'ok' && !view && !order.purchase_measurement
+      && typeof window.sdRecordReceiptPurchase === 'function' && window.sdReceiptPurchasePurposes
+      && window.sdReceiptPurchasePurposes().includes('audience')) {
+    /* Correctif 13/12/2026 (audit P0 v2) : en production, le retour Stripe arrive en
+       ?order_id=<uuid>, sans le jeton court de PR06. Le serveur ne fournit alors aucun
+       pseudonyme, et GA4 n'avait enregistré aucun achat depuis le 7/12. On dérive le
+       pseudonyme dans le navigateur : SHA-256 de l'identifiant interne (un UUID), donc
+       stable par commande (pas de double compte) et sans numéro de commande envoyé.
+       Seule la finalité « audience » est concernée, et seulement avec l'accord du visiteur. */
+    try {
+      var bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',
+        new TextEncoder().encode('receipt-purchase-v1|audience|' + order.id)));
+      var hex = Array.prototype.map.call(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('').slice(0, 32);
+      await window.sdRecordReceiptPurchase(Object.assign({}, order, { purchase_measurement: { audience: 'sd_a_' + hex } }), ['audience']);
+    } catch (e) {}
   }
 }());

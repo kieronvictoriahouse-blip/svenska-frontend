@@ -6,6 +6,9 @@ window.SD_SITE=Object.assign({
   id:'sc',
   api:(typeof SD_API_URL!=='undefined'&&SD_API_URL)?SD_API_URL:'https://admin.swedishcravings.fr',
   siteUrl:'https://www.swedishcravings.fr',
+  /* Mesure de l'achat dans GA4, seulement avec l'accord « audience » du visiteur
+     (correctif 13/12/2026, audit P0 v2 ; voir sd-succes.js et sd-consent.js). */
+  conversionReceiptMeasurement:true,
   brand:'Swedish Cravings',
   currency:'EUR',
   locale:'fr-FR',
