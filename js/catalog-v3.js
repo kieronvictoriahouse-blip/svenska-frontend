@@ -346,7 +346,7 @@
       };
     }).filter(Boolean);
     var count = keys.reduce(function (n, k) { return n + c[k]; }, 0);
-    var total = lines.reduce(function (n, l) { return n + l.total; }, 0);
+    var total = Math.round(lines.reduce(function (n, l) { return n + l.total; }, 0) * 100) / 100;
     var fr = SD_SHIP.rules(false), eu = SD_SHIP.rules(true);
     var shipCost = total >= fr.threshold ? 0 : fr.cost;
     return { lines: lines, count: count, total: total, threshold: fr.threshold, shipCost: shipCost, grand: total + shipCost, eu: eu, empty: count === 0 };

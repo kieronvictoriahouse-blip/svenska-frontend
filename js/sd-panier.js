@@ -521,6 +521,11 @@ function _renderCartPage() {
         <div class="cpr-price-wrap" style="text-align:right;">${_priceCell}</div>
       </div>`;
   }).join('');
+  /* Arrondi au centime (contre-revue 13/12) : l'addition en virgule flottante
+     donnait 28,999999… pour un panier de 29,00 €, et affichait le port que le
+     serveur, lui, offre. */
+  subtotal = Math.round(subtotal * 100) / 100;
+  _remisable = Math.round(_remisable * 100) / 100;
   if (typeof sdAfficherPrecommande === 'function') sdAfficherPrecommande(_preLast);
 
   // Produit "retrait uniquement" (frais, fragile…) dans le panier → toute la commande passe en click & collect
@@ -971,7 +976,7 @@ async function applyPromoCode() {
     const res = await sdFetch(BASE + '/api/promo/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, subtotal: st, base, email }),
+      body: JSON.stringify({ code, subtotal: Math.round(st * 100) / 100, base: Math.round(base * 100) / 100, email }),
     });
     if (!res.ok) throw new Error('validate failed');
     const r = await res.json();
@@ -1086,7 +1091,9 @@ async function doCheckout() {
         if (!p) return;
         const variant = ri === -1 ? undefined : key.slice(ri + 1);
         const v = variant ? (p.variants || []).find(x => x.label === variant) : (p.variants || [])[0];
-        _sub += ((v ? v.price : p.price) || 0) * qty;
+        /* Prix remisé, comme le serveur (contre-revue 13/12, E2). */
+        const _b = (v ? v.price : p.price) || 0;
+        _sub += (window.SDPrice ? SDPrice.effective(_b, p) : _b) * qty;
       });
       /* Le serveur revalide et tranche : on n'envoie que ce qui est
          mérité selon la même règle, un article par cadeau. */
