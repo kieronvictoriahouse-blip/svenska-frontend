@@ -1,11 +1,3 @@
-let confirmedQuote = null;
-let demandeOffresPanier = null;
-let piloteApplique = null;
-const cleArticleOffre = ligne => String(ligne.id) + (ligne.variant ? '_' + ligne.variant : '');
-let displayedQuote = null;
-let checkoutPress = null;
-let cartRenderPending = false;
-
 /* Réglages de la vitrine (SD_SITE, posé par app.js). Swedish Cravings :
    France, retrait à l'atelier possible, paiement en euros, comme avant. */
 const _SD_PAYS = SD_SITE.defaultCountry || 'FR';
@@ -26,10 +18,8 @@ const _CK_KEY = 'sd_checkout_state_v1';
 const _ckSaved = (function () { try { return JSON.parse(sessionStorage.getItem(_CK_KEY) || 'null') || {}; } catch (e) { return {}; } })();
 function _saveCheckoutState() {
   try {
-    const relais = window._selectedRelay ? { ...window._selectedRelay } : null;
-    if (relais) delete relais.preuve_conversion;
     sessionStorage.setItem(_CK_KEY, JSON.stringify({
-      mode: window._deliveryMode, relay: relais, country: window._relayCountry,
+      mode: window._deliveryMode, relay: window._selectedRelay, country: window._relayCountry,
       cp: window._relaySearchCp, carrier: window._relayCarrierName,
       promo: (window._appliedPromo && window._appliedPromo.code) || window._promoInput || '',
       note: window._orderNote || '',
@@ -47,45 +37,9 @@ window._relayCarrierName = window._relayCarrierName || _ckSaved.carrier || '';
 window._relayPriceTE = window._relayPriceTE ?? null;
 window._orderNote = window._orderNote || _ckSaved.note || '';
 if (!window._promoInput && _ckSaved.promo) window._promoInput = _ckSaved.promo;
-let _relayRequest = null;
-let _relayResultKey = null;
-
-function cancelRelayRequest() {
-  const request = _relayRequest;
-  _relayRequest = null;
-  if (request?.controller) request.controller.abort();
-}
-
-function setRelayCountry(country) {
-  cancelRelayRequest();
-  _relayResultKey = null;
-  window._relayCountry = country;
-  window._relayPoints = null;
-  window._selectedRelay = null;
-  window._relaySearchCp = '';
-  window._relayErrMsg = '';
-  window._relayInputError = '';
-  window._relayCarrierName = '';
-  window._relayPriceTE = null;
-  _saveCheckoutState();
-  renderCartPageFull();
-}
-
 function setDeliveryMode(mode) {
   window._deliveryMode = mode;
-  if (mode !== 'domicile_frais') destinationOffresFrais = null;
-  if (mode !== 'mondial_relay') {
-    cancelRelayRequest();
-    _relayResultKey = null;
-    window._selectedRelay = null;
-    window._relayPoints = null;
-    window._relaySearchCp = '';
-    window._relayCountry = _SD_PAYS;
-    window._relayCarrierName = '';
-    window._relayPriceTE = null;
-    window._relayErrMsg = '';
-    window._relayInputError = '';
-  }
+  if (mode !== 'mondial_relay') { window._selectedRelay = null; window._relayPoints = null; window._relaySearchCp = ''; window._relayCountry = _SD_PAYS; window._relayCarrierName = ''; window._relayPriceTE = null; }
   window._relayErr = false;
   _saveCheckoutState();
   if (mode === 'pickup' && typeof sdTrackShippingInfo === 'function') sdTrackShippingInfo('pickup');
@@ -109,61 +63,156 @@ function _relayHoursText(p) {
   return groupes.map(g => noms[g.deb] + (g.fin > g.deb ? '–' + noms[g.fin] : '') + ' ' + g.pl).join(' · ');
 }
 
-function normalizeRelayPostalCode(value) {
-  return String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
-}
-
-/* Code postal : en France, la recherche part seule au 5e chiffre. */
-function _relayCpInput(value) {
-  const cp = normalizeRelayPostalCode(value);
-  const old = normalizeRelayPostalCode(window._relaySearchCp);
-  window._relaySearchCp = value;
-  if (cp === old) return;
-  const hasResults = !!(window._relayPoints || window._relayErrMsg || window._relayInputError);
-  cancelRelayRequest();
-  _relayResultKey = null;
-  window._relayPoints = null;
-  window._relayErrMsg = '';
-  window._relayInputError = '';
-  if ((window._relayCountry || _SD_PAYS) === 'FR' && /^\d{5}$/.test(cp)) {
-    searchRelayPoints(cp);
-  } else if (hasResults) {
-    renderCartPageFull();
-  }
+/* Code postal : en France, la recherche part seule au 5e chiffre */
+function _relayCpInput(v) {
+  window._relaySearchCp = v;
+  const cp = (v || '').trim();
+  if ((window._relayCountry || 'FR') === 'FR' && /^\d{5}$/.test(cp) && cp !== window._relayLastSearch) searchRelayPoints(cp);
 }
 
 const _TRUST_CHK = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 4.5 6.5 11.5 3 8"/></svg>';
 
+// Produit le moins cher qui, ajouté, fait franchir le seuil de livraison gratuite
+function _upsellPick(remaining, cartIds) {
+  const avail = (window.PRODUCTS || []).filter(function(p) {
+    const id = String(p.uuid || p.id);
+    if (cartIds.has(id)) return false;
+    if (p.pickup_only) return false;
+    if (p.trackStock && p.stock !== null && p.stock <= 0) return false;
+    return (p.price || 0) > 0;
+  });
+  /* On ne propose qu'un ajout raisonnable : dépenser 30 € de plus pour
+     économiser 4,90 € de port ne convainc personne. */
+  const crossers = avail.filter(function(p) { return p.price >= remaining && p.price <= remaining + 6; })
+                        .sort(function(a, b) { return a.price - b.price; });
+  return crossers.length ? crossers[0] : null;
+}
+
+// Ajout depuis le panier sans ouvrir le tiroir latéral (on est déjà sur la page)
+function cartAddQuick(id) {
+  addToCart(id);
+  if (typeof closeCart === 'function') closeCart();
+  renderCartPageFull();
+}
+
+/* Carrousel "Complétez votre commande" — de petits plus, pas une deuxième
+   box : jamais de box ni de produit à plusieurs formats, les articles à
+   5 € ou moins d'abord, et en tête ce qui va avec le panier (des dips
+   pour des chips, du chocolat avec des bonbons…). */
+const _XSELL_AVEC = {
+  'snacks-chips': ['dips'], 'dips': ['snacks-chips'],
+  'confiseries': ['chocolat'], 'chocolat': ['confiseries', 'patisserie-basics'],
+  'patisserie-basics': ['chocolat', 'boissons'], 'boissons': ['patisserie-basics'],
+  'epices': ['sauces'], 'sauces': ['epices'],
+};
+function _xsellIsBox(p) { return (p.tags || []).some(function(t) { return String(t).toLowerCase() === 'box'; }); }
+function _xsellPrice(p) { return window.SDPrice ? SDPrice.effective(p.price, p) : p.price; }
+
+/* Micro-panier (un seul petit article) : on propose le lot qui va avec.
+   Un colis coûte 6,26 € au réel ; une boîte de Läkerol seule ne le paie pas.
+   Proposition, jamais d'obligation ni de minimum de commande. */
+function _packSuggestHtml(entries) {
+  if (entries.length !== 1 || entries[0][1] !== 1) return '';
+  const key = entries[0][0], i = key.indexOf('_'), id = i === -1 ? key : key.slice(0, i);
+  const all = window.PRODUCTS || [];
+  const p = all.find(function(x) { return String(x.uuid || x.id) === id; });
+  if (!p || _xsellPrice(p) > 6) return '';
+  const tags = function(x) { return (x.tags || []).map(function(t) { return String(t).toLowerCase(); }); };
+  if (tags(p).indexOf('lot') > -1 || _xsellIsBox(p)) return '';
+  const lots = all.filter(function(x) { return tags(x).indexOf('lot') > -1 && !sdIsOut(x); });
+  const cat = p.category && p.category.slug;
+  const pick = lots.find(function(x) { return cat === 'dips' && tags(x).indexOf('dips') > -1; })
+    || lots.find(function(x) { return cat === 'epices' && tags(x).indexOf('epices') > -1; })
+    || lots.find(function(x) { return tags(x).indexOf('decouverte') > -1; })
+    || lots[0];
+  if (!pick) return '';
+  const pid = pick.uuid || pick.id;
+  const nm = (pick.name && (pick.name[LANG] || pick.name.fr)) || '';
+  const lead = LANG === 'sv' ? 'Smaka mer i samma paket' : LANG === 'en' ? 'Taste more in the same parcel' : 'Goûtez-en plus dans le même colis';
+  const sub = LANG === 'sv' ? 'Billigare än styckvis.' : LANG === 'en' ? 'Cheaper than buying them one by one.' : 'Moins cher qu’à l’unité.';
+  const addTxt = LANG === 'sv' ? 'Lägg till' : LANG === 'en' ? 'Add' : 'Ajouter';
+  return '<div class="pack-suggest">'
+    + '<img src="' + _sdAttr(sdThumb(pick.photo || '', 300)) + '" width="72" height="72" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+    + '<div class="pack-suggest-txt"><strong>' + lead + '</strong><br><a href="' + _sdAttr(typeof sdProductUrl === 'function' ? sdProductUrl(pick) : '/produit?id=' + pid) + '">' + _sdAttr(nm) + '</a> · ' + fmtPrice(_xsellPrice(pick)) + '<br><span>' + sub + '</span></div>'
+    + '<button type="button" class="ship-upsell-btn" onclick="cartAddQuick(\'' + pid + '\')">+ ' + addTxt + '</button>'
+    + '</div>';
+}
+
+function _crossSellHtml(cartIds) {
+  const voulus = new Set();
+  (window.PRODUCTS || []).forEach(function(p) {
+    if (!cartIds.has(String(p.uuid || p.id))) return;
+    (_XSELL_AVEC[p.category && p.category.slug] || []).forEach(function(s) { voulus.add(s); });
+  });
+  const picks = (window.PRODUCTS || []).filter(function(p) {
+    const id = String(p.uuid || p.id);
+    if (cartIds.has(id)) return false;
+    if (p.pickup_only || sdIsHomeProduct(p) || _xsellIsBox(p)) return false;
+    if ((p.variants || []).length > 1) return false;
+    if (p.trackStock && p.stock !== null && p.stock <= 0) return false;
+    return (p.price || 0) > 0;
+  });
+  if (picks.length < 2) return '';
+  const badge = function(x) { return x.badge === 'badge-pop' ? 0 : x.badge === 'badge-must' ? 1 : x.badge ? 2 : 3; };
+  const rank = function(x) { return (_xsellPrice(x) <= 5 ? 0 : 2) + (voulus.has(x.category && x.category.slug) ? 0 : 1); };
+  picks.sort(function(a, b) { return rank(a) - rank(b) || badge(a) - badge(b) || _xsellPrice(a) - _xsellPrice(b); });
+  /* Sept produits d'épicerie, puis une serviette « pour la table » : petit
+     prix, et l'univers Maison n'était visible nulle part dans le parcours. */
+  const table = (window.PRODUCTS || []).filter(function(p) {
+    return sdIsHomeProduct(p) && !cartIds.has(String(p.uuid || p.id)) && !sdIsOut(p) && (p.price || 0) > 0;
+  });
+  const list = picks.slice(0, table.length ? 7 : 8).concat(table.slice(0, 1));
+  const addTxt = LANG === 'sv' ? 'Lägg till' : LANG === 'en' ? 'Add' : 'Ajouter';
+  const title = LANG === 'sv' ? 'Komplettera din beställning' : LANG === 'en' ? 'Complete your order' : 'Complétez votre commande';
+  const sub = LANG === 'sv' ? 'Populära tillägg till din korg' : LANG === 'en' ? 'Popular add-ons for your cart' : "Les petits plus qu'on ajoute souvent";
+  return '<div class="xsell"><div class="xsell-h">' + title + '</div><div class="xsell-sub">' + sub + '</div><div class="xsell-track">'
+    + list.map(function(p) {
+        const id = p.uuid || p.id;
+        const nm = (p.name && (p.name[LANG] || p.name.fr)) || '';
+        return '<div class="xsell-card">'
+          + '<img src="' + _sdAttr(sdThumb(p.photo || '', 300)) + '" width="148" height="148" onerror="this.style.display=\'none\'" alt="' + nm.replace(/"/g, '') + '" loading="lazy">'
+          + '<div class="xsell-name">' + _sdAttr(nm) + '</div>'
+          + '<div class="xsell-foot"><span class="xsell-price">' + fmtPrice(_xsellPrice(p)) + '</span>'
+          + '<button class="xsell-add" title="' + addTxt + '" aria-label="' + addTxt + '" onclick="cartAddQuick(\'' + id + '\')">+</button></div>'
+          + '</div>';
+      }).join('')
+    + '</div></div>';
+}
+
+/* Le panier est construit entièrement en JS : au changement de langue on le
+   redessine, sinon le bloc de paiement (point relais, pays, « Payer »…)
+   restait en français jusqu'au rechargement. */
 function onLangChange() { if (window._cartPageReady) renderCartPageFull(); }
 
 initPage('');
 document.body.classList.add('page-panier');
 
-/* Le choix d'inscription vaut pour l'adresse de cet écran uniquement. */
-let newsletterOptInEmail = '';
+/* Case « nouveautés » : décochée par défaut (consentement). Le choix vaut pour
+   l'adresse saisie sur cet écran uniquement (règle PR01 conservée) : changer
+   d'adresse décoche la case, et rien n'est mémorisé dans le navigateur. */
+window._optinEmail = '';
 try { localStorage.removeItem('sd_optin'); } catch (e) {}
-
-function setNewsletterOptIn(input) {
+function _sdOptinChange(input) {
   const field = document.getElementById('checkout-email-input');
-  const email = (field?.value || '').trim();
+  const email = ((field && field.value) || '').trim();
   if (input.checked && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
     input.checked = false;
-    field?.focus();
+    if (field) field.focus();
   }
-  newsletterOptInEmail = input.checked ? email.toLowerCase() : '';
+  window._optinEmail = input.checked ? email.toLowerCase() : '';
 }
-
-function updateCheckoutEmail(input) {
+function _sdEmailSaisi(input) {
   window._custEmail = input.value.trim();
-  if (newsletterOptInEmail !== window._custEmail.toLowerCase()) {
-    newsletterOptInEmail = '';
+  try { localStorage.setItem('sd_checkout_email', window._custEmail); } catch (e) {}
+  if (window._optinEmail !== window._custEmail.toLowerCase()) {
+    window._optinEmail = '';
     const optIn = document.getElementById('checkout-optin');
     if (optIn) optIn.checked = false;
   }
   input.style.borderColor = '';
   input.removeAttribute('aria-invalid');
-  const error = document.getElementById('checkout-email-err');
-  if (error) error.textContent = '';
+  const er = document.getElementById('checkout-email-err');
+  if (er) er.textContent = '';
 }
 
 /* Email du panier : pré-rempli avec la dernière saisie, sinon le compte. */
@@ -350,47 +399,10 @@ function giftEarned(offer, cart, subtotal){
   renderCartPageFull();
 })();
 
-function releaseCheckoutPress() {
-  checkoutPress = null;
-  if (cartRenderPending) requestAnimationFrame(() => {
-    if (cartRenderPending) renderCartPageFull();
-  });
-}
-
-// Un retour réseau peut remplacer le bouton entre le début et la fin du geste.
-document.addEventListener('pointerdown', event => {
-  if (event.isPrimary && event.button === 0 &&
-      event.target?.closest?.('#cart-page-root .dt-btn, #cart-page-root .btn-pay, #pay-bar-btn')) {
-    checkoutPress = { pointerId: event.pointerId };
-  }
-}, true);
-document.addEventListener('click', () => {
-  if (checkoutPress) releaseCheckoutPress();
-}, true);
-document.addEventListener('pointerup', event => {
-  const press = checkoutPress;
-  if (press?.pointerId !== event.pointerId) return;
-  const release = () => { if (checkoutPress === press) releaseCheckoutPress(); };
-  // WebKit peut synthétiser le clic tactile après le relâchement.
-  if (event.pointerType === 'touch') setTimeout(release, 400);
-  else requestAnimationFrame(release);
-}, true);
-document.addEventListener('pointercancel', event => {
-  if (checkoutPress?.pointerId === event.pointerId) releaseCheckoutPress();
-}, true);
-window.addEventListener('blur', () => {
-  if (checkoutPress) releaseCheckoutPress();
-});
-
 /* La page est redessinée d'un bloc (chargement des produits, cadeau, code…).
    On garde le champ actif et la position du curseur : sans cela, chaque
    redessin fermait le clavier mobile au milieu de la saisie. */
 function renderCartPageFull() {
-  if (checkoutPress) {
-    cartRenderPending = true;
-    return;
-  }
-  cartRenderPending = false;
   const a = document.activeElement;
   const keep = a && a.id && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)
     ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
@@ -410,250 +422,14 @@ function _payLabel() { return LANG === 'sv' ? 'Betala säkert →' : LANG === 'e
 function _payBarLabel() { return LANG === 'sv' ? 'Betala →' : LANG === 'en' ? 'Pay →' : 'Payer →'; }
 
 /* Barre collante : total à jour, cachée quand le vrai bouton est visible */
-function appendCheckoutGifts(items) {
-  for (const offer of window._giftOffers || []) {
-    for (const id of window._giftChoicesBy[offer.id] || []) {
-      if ((offer.products || []).some(p => p.id === id)) {
-        items.push({ id, quantity: 1, gift: true, offer_id: offer.id });
-      }
-    }
-  }
-}
-
-function checkoutDevisBody(items) {
-  const mode = window._deliveryMode || 'delivery';
-  const country = mode === 'mondial_relay'
-    ? window._selectedRelay?.pays || window._relayCountry || _SD_PAYS
-    : _SD_PAYS;
-  return { items, delivery_mode: mode, country, promo_code: window._appliedPromo?.code || undefined };
-}
-
-function checkoutDevisContext(body) {
-  return JSON.stringify([body, window._custEmail || '', window._selectedRelay?.id, window._reprise]);
-}
-
-let destinationOffresFrais = null;
-const saisieOffresFrais = { codePostal: '', ville: '' };
-
-function destinationSuggestion(mode) {
-  if (mode === 'domicile_frais') return destinationOffresFrais;
-  const relais = window._selectedRelay;
-  return mode === 'mondial_relay' && relais?.preuve_conversion && relais.carrier_uuid
-    ? { preuveRelais: relais.preuve_conversion, pointId: String(relais.id), transporteur: relais.carrier_uuid } : null;
-}
-
-function modifierDestinationOffresFrais(champ, champInput) {
-  saisieOffresFrais[champ] = champInput.value;
-  destinationOffresFrais = null;
-  demandeOffresPanier?.controller.abort();
-  demandeOffresPanier = null;
-  const offres = document.getElementById('sd-cart-offers');
-  if (offres) { offres.replaceChildren(); offres.hidden = true; }
-  const statut = document.getElementById('sd-offres-frais-statut');
-  if (statut) statut.textContent = '';
-}
-
-function verifierOffresFrais() {
-  const codePostal = saisieOffresFrais.codePostal.trim();
-  const ville = saisieOffresFrais.ville.trim();
-  const statut = document.getElementById('sd-offres-frais-statut');
-  if (!/^\d{5}$/.test(codePostal) || !ville || ville.length > 60) {
-    if (statut) statut.textContent = _sdT('Vérifiez le code postal et la ville.', 'Check the postal code and city.', 'Kontrollera postnumret och orten.');
-    return;
-  }
-  destinationOffresFrais = { codePostal, ville };
-  renderCartPageFull();
-}
-
-
-function offresPanier(devis, quote) {
-  const root = document.getElementById('sd-cart-offers');
-  const pilote = document.getElementById('sd-cart-pilot');
-  const moteur = window.SDRecommandations;
-  const paramsPilote = SD_SITE.conversionPilotFixture;
-  const livraison = SD_SITE.conversionShippingOffers === true ? destinationSuggestion(devis?.delivery_mode) : null;
-  const permitted = moteur && SD_SITE.conversionOffers === true && quote?.quote_id && quote?.selected &&
-    (quote.selected.status === 'firm' || Boolean(livraison));
-  const piloteActif = permitted && quote.selected.mode === 'pickup' && quote.selected.status === 'firm' && Boolean(paramsPilote?.jeton && paramsPilote?.preuve) &&
-    ['localhost', '127.0.0.1'].includes(location.hostname);
-  if (pilote) pilote.hidden = !piloteActif;
-  const key = permitted ? quote.quote_id + ':' + JSON.stringify([devis, livraison]) : null;
-  if (!root) return;
-  const renouveler = !demandeOffresPanier || demandeOffresPanier.key !== key;
-  if (renouveler) {
-    demandeOffresPanier?.controller.abort();
-    demandeOffresPanier = key ? { key, controller: new AbortController() } : null;
-    root.replaceChildren();
-    root.hidden = true;
-  }
-  if (!key) return;
-  const demand = demandeOffresPanier;
-  demand.root = root;
-  const estCourant = () => demandeOffresPanier === demand;
-  const options = { api: SD_SITE.api, boutique: SD_SITE.id, devis, livraison, quoteId: quote.quote_id,
-    signal: demand.controller.signal, estCourant };
-
-  if (piloteActif && pilote) {
-    const bouton = pilote.querySelector('#sd-cart-pilot-run');
-    const appliquer = pilote.querySelector('#sd-cart-pilot-apply');
-    const resultat = pilote.querySelector('[role=status]');
-    resultat.textContent = '';
-    appliquer.hidden = true;
-    bouton.onclick = async () => {
-      if (!estCourant()) return;
-      bouton.disabled = true;
-      try {
-        const tentative = sdCheckoutAttempt(sdCheckoutCartSnapshot());
-        if (!tentative) return;
-        const fixture = { ...options, ...paramsPilote, cartId: tentative.cartId, choixRecette: true };
-        const groupe = await moteur.pilote({ ...fixture, phase: 'affecter' });
-        if (!estCourant() || !groupe) return;
-        if (groupe.bras === 'temoin') { resultat.textContent = 'Groupe témoin'; return; }
-        demand.reservationId ||= crypto.randomUUID();
-        const offre = await moteur.pilote({ ...fixture, phase: 'reserver', reservationId: demand.reservationId });
-        if (estCourant()) resultat.textContent = offre?.etat === 'reserve_en_recette'
-          ? 'Offre fictive réservée · ' + SDDevis.amount(offre.offre.totalMinor) : 'Aucune offre disponible';
-        if (estCourant() && offre?.etat === 'reserve_en_recette' && offre.version &&
-            offre.offre.remiseMinor > 0 && offre.offre.totalMinor === quote.selected.totalMinor - offre.offre.remiseMinor) {
-          appliquer.hidden = false;
-          appliquer.onclick = () => {
-            if (!estCourant()) return;
-            piloteApplique = {
-              quoteId: quote.quote_id, choix: { reservationId: demand.reservationId, version: offre.version, quoteId: quote.quote_id },
-              discount: offre.offre.remiseMinor, total: offre.offre.totalMinor,
-            };
-            const snap = sdCheckoutCartSnapshot();
-            if (snap) sdCloseCheckoutAttempt(sdCheckoutAttempt(snap));
-            appliquer.hidden = true;
-            resultat.textContent = 'Offre de recette appliquée';
-            renderCartPageFull();
-          };
-        }
-      } finally { bouton.disabled = false; }
-    };
-  }
-
-  if (!renouveler) {
-    demand.rendre?.();
-    return;
-  }
-
-  demand.rendre = () => {
-    if (!estCourant() || !demand.offres) return;
-    const offres = demand.offres;
-    const statut = document.getElementById('sd-offres-frais-statut');
-    if (statut && livraison && devis.delivery_mode === 'domicile_frais' && !offres.length) {
-      statut.textContent = _sdT('Aucune suggestion pour cette destination.', 'No suggestions for this destination.', 'Inga förslag för denna destination.');
-    }
-    const labels = lignes => lignes.map(ligne => {
-      const produit = _sdFindProd(ligne.id);
-      const name = produit?.name?.[LANG] || produit?.name?.fr;
-      return name ? ligne.quantity + ' × ' + name + (ligne.variant ? ' · ' + ligne.variant : '') : null;
-    });
-    const titre = offre => {
-      const ajout = labels(offre.ajouter), retrait = labels(offre.retirer);
-      if (ajout.includes(null) || retrait.includes(null)) return '';
-      return retrait.length ? _sdT('Remplacer ', 'Replace ', 'Ersätt ') + retrait.join(', ')
-        + _sdT(' par ', ' with ', ' med ') + ajout.join(', ') : _sdT('Ajouter ', 'Add ', 'Lägg till ') + ajout.join(', ');
-    };
-    moteur.afficher(demand.root, offres, {
-      titre, estCourant,
-      formaterPrix: (montant, devise, offre) => (offre.indicatif
-        ? _sdT('Total estimé · ', 'Estimated total · ', 'Beräknad totalsumma · ') : '') + SDDevis.amount(montant, devise),
-      action: _sdT('Vérifier cette option', 'Check this option', 'Kontrollera detta alternativ'),
-      choisir: offre => appliquerOffrePanier(offre, devis, estCourant, options),
-    });
-  };
-  void moteur.charger(options).then(offres => {
-    demand.offres = offres;
-    demand.rendre();
-  });
-}
-
-async function appliquerOffrePanier(offre, devis, estCourant, options) {
-  if (!estCourant() || offre.devise !== SD_SITE.currency) return;
-  const avant = JSON.stringify(cart);
-  const cadeaux = devis.items.filter(ligne => ligne.gift);
-  const items = new Map(devis.items.filter(ligne => !ligne.gift).map(ligne => [cleArticleOffre(ligne), { ...ligne }]));
-  for (const [lignes, direction] of [[offre.retirer, -1], [offre.ajouter, 1]]) {
-    for (const ligne of lignes) {
-      if (!/^[a-z0-9-]+$/i.test(ligne.id) || !Number.isSafeInteger(ligne.quantity) || ligne.quantity < 1) return;
-      const cle = cleArticleOffre(ligne);
-      const quantite = (items.get(cle)?.quantity || 0) + direction * ligne.quantity;
-      if (quantite < 0 || quantite > 999) return;
-      if (!quantite) items.delete(cle);
-      else items.set(cle, { ...ligne, quantity: quantite });
-    }
-  }
-  try {
-    if (offre.indicatif) {
-      const actives = await window.SDRecommandations.charger(options);
-      if (!estCourant() || avant !== JSON.stringify(cart)) return;
-      if (!actives.some(active => active.indicatif && active.id === offre.id &&
-          active.totalLivreMinor === offre.totalLivreMinor && active.devise === offre.devise &&
-          JSON.stringify([active.ajouter, active.retirer]) === JSON.stringify([offre.ajouter, offre.retirer]))) {
-        throw new Error('Offre modifiée');
-      }
-    }
-    const res = await sdFetch(SD_SITE.api + '/api/panier/devis', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...devis, items: Array.from(items.values()).concat(cadeaux) }),
-      signal: window.AbortSignal?.timeout?.(7000),
-    });
-    const nouveau = await res.json();
-    if (!estCourant() || avant !== JSON.stringify(cart)) return;
-    if (!res.ok || nouveau.currency !== offre.devise || !nouveau.selected ||
-        (!offre.indicatif && nouveau.selected.status !== 'firm') ||
-        nouveau.selected.totalMinor !== offre.totalLivreMinor || nouveau.selected.mode !== devis.delivery_mode) {
-      throw new Error('Offre modifiée');
-    }
-    cart = Object.fromEntries(Array.from(items, ([cle, ligne]) => [cle, ligne.quantity]));
-    saveCart();
-    updateCartBadge();
-    renderCartDrawer();
-    renderCartPageFull();
-  } catch {
-    if (!estCourant()) return;
-    demandeOffresPanier = null;
-    SDDevis.retry('checkout');
-    _showPayError(_sdT('Cette option a changé. Votre panier est conservé.',
-      'This option has changed. Your cart is saved.', 'Detta alternativ har ändrats. Din kundvagn är sparad.'));
-  }
-}
-
-function checkoutDevisPayload(option, currency) {
-  if (!option || typeof option.mode !== 'string' || typeof option.pays !== 'string' ||
-      currency !== String(SD_SITE.currency || 'EUR').toUpperCase()) return null;
-  const {
-    mode, pays, subtotalMinor, discountMinor, portBaseMinor,
-    supplementFraisMinor, shippingMinor, totalMinor,
-  } = option;
-  if (![subtotalMinor, discountMinor, portBaseMinor, supplementFraisMinor, shippingMinor, totalMinor]
-    .every(value => Number.isSafeInteger(value) && value >= 0)) return null;
-  return {
-    currency, mode, pays, subtotalMinor, discountMinor,
-    portBaseMinor, supplementFraisMinor, shippingMinor, totalMinor,
-  };
-}
-
 function _updatePayBar() {
   const bar = document.getElementById('pay-bar');
   if (!bar) return;
   const hasItems = Object.values(cart).some(q => q > 0);
   const amt = document.getElementById('pay-bar-amount');
-  if (amt) amt.textContent = displayedQuote ? SDDevis.amount(displayedQuote.payload.totalMinor) : '—';
+  if (amt) amt.textContent = window._lastTotal != null ? fmtPrice(window._lastTotal) : '';
   const btn = document.getElementById('pay-bar-btn');
-  if (btn) { btn.textContent = window._payInFlight ? '…' : _payBarLabel(); btn.disabled = !!window._payInFlight || !displayedQuote; }
-  const syncPlacement = () => {
-    const visible = !bar.classList.contains('is-hidden') && bar.offsetHeight > 0;
-    bar.setAttribute('aria-hidden', String(!visible));
-    if (btn) btn.tabIndex = visible ? 0 : -1;
-    document.documentElement.style.setProperty('--sd-pay-bar-offset', visible ? bar.offsetHeight + 'px' : '0px');
-  };
-  if (!window._payResizeObs && 'ResizeObserver' in window) {
-    window._payResizeObs = new ResizeObserver(syncPlacement);
-    window._payResizeObs.observe(bar);
-  }
+  if (btn) { btn.textContent = window._payInFlight ? '…' : _payBarLabel(); btn.disabled = !!window._payInFlight; }
   const realBtn = document.querySelector('.cart-page-summary .btn-pay');
   if (window._payObs) window._payObs.disconnect();
   window._payBtnVisible = false;
@@ -661,12 +437,10 @@ function _updatePayBar() {
     window._payObs = new IntersectionObserver(function (es) {
       window._payBtnVisible = es[0].isIntersecting;
       bar.classList.toggle('is-hidden', !hasItems || window._payBtnVisible);
-      syncPlacement();
     }, { threshold: 0.4 });
     window._payObs.observe(realBtn);
   }
   bar.classList.toggle('is-hidden', !hasItems || window._payBtnVisible);
-  syncPlacement();
 }
 
 function _renderCartPage() {
@@ -685,10 +459,8 @@ function _renderCartPage() {
   const entries = Object.entries(cart).filter(([,q]) => q > 0);
 
   if (entries.length === 0) {
-    displayedQuote = null;
-    confirmedQuote = null;
-    offresPanier(null, null);
-    SDDevis.watch('checkout', { items: [] }, renderCartPageFull);
+    window._lastTotal = null;
+    window._lastSubtotal = null;
     if (typeof sdAfficherPrecommande === 'function') sdAfficherPrecommande(null);
     root.innerHTML = `
       <div class="cart-page-empty">
@@ -703,6 +475,53 @@ function _renderCartPage() {
       </div>`;
     return;
   }
+
+  const cartIdSet = new Set(entries.map(([key]) => { const i = key.indexOf('_'); return i === -1 ? key : key.slice(0, i); }));
+
+  let subtotal = 0;
+  // Hors articles déjà en promotion : l'assiette des codes fidélité et ami.
+  let _remisable = 0;
+  // Pré-commande : produit à la date d'expédition la plus tardive du panier
+  let _preLast = null;
+  const itemRows = entries.map(([key, qty]) => {
+    const _ri = key.indexOf('_');
+    const idStr = _ri === -1 ? key : key.slice(0, _ri);
+    const variant = _ri === -1 ? undefined : key.slice(_ri + 1);
+    const _cpd = _sdCartProducts();
+    const p = PRODUCTS.find(x => String(x.uuid || x.id) === idStr || (/^\d+$/.test(idStr) && x.id === parseInt(idStr))) || _cpd[idStr] || (window._SD_STATIC||[]).find(x => String(x.id) === idStr);
+    if (!p) return '';
+    const _pre = typeof sdPreorder === 'function' && sdPreorder(p);
+    if (_pre && (!_preLast || String(p.preorderShip || '') > String(_preLast.preorderShip || ''))) _preLast = p;
+    const v = variant ? p.variants?.find(x => x.label === variant) : p.variants?.[0];
+    const _base = v ? v.price : p.price;
+    const _onSale = !!(window.SDPrice && SDPrice.active(p));
+    const price = window.SDPrice ? SDPrice.effective(_base, p) : _base;
+    const line = price * qty;
+    subtotal += line;
+    if (!_onSale) _remisable += line;
+    const _priceCell = _onSale
+      ? `<span class="cart-row-price-old">${fmtPrice(_base * qty)}</span><span class="cpr-price cart-row-price--sale">${fmtPrice(line)}</span>`
+      : `<span class="cpr-price">${fmtPrice(line)}</span>`;
+    return `
+      <div class="cart-page-row">
+        <img class="cpr-img" src="${p.photo || ''}" alt="${p.name?.[LANG] || p.name?.fr || ''}" onerror="this.style.display='none'">
+        <div class="cpr-info">
+          <div class="cpr-name">${p.name?.[LANG] || p.name?.fr || ''}</div>
+          <div class="cpr-sub">${variant || p.weight || ''}</div>
+          ${_pre ? `<div class="cpr-pre">${sdPreorderLabel()}${sdPreorderShipText(p) ? ' · ' + sdPreorderShipText(p) : ''}</div>` : ''}
+          <div style="margin-top:10px;">
+            <button class="cpr-del" onclick="removeItem('${key}');renderCartPageFull();" data-sv="Ta bort" data-fr="Supprimer" data-en="Remove">${LANG==='sv'?'Ta bort':LANG==='en'?'Remove':'Supprimer'}</button>
+          </div>
+        </div>
+        <div class="cpr-qty">
+          <button onclick="changeQty('${key}',-1);renderCartPageFull();">−</button>
+          <span>${qty}</span>
+          <button onclick="changeQty('${key}',1);renderCartPageFull();">+</button>
+        </div>
+        <div class="cpr-price-wrap" style="text-align:right;">${_priceCell}</div>
+      </div>`;
+  }).join('');
+  if (typeof sdAfficherPrecommande === 'function') sdAfficherPrecommande(_preLast);
 
   // Produit "retrait uniquement" (frais, fragile…) dans le panier → toute la commande passe en click & collect
   const cartHasPickupOnly = entries.some(([key]) => {
@@ -728,112 +547,67 @@ function _renderCartPage() {
   if (cartHasFrais && window._deliveryMode !== 'pickup' && window._deliveryMode !== 'domicile_frais') setDeliveryMode('domicile_frais');
   if (!cartHasFrais && window._deliveryMode === 'domicile_frais') setDeliveryMode('mondial_relay');
   const _isFrais = window._deliveryMode === 'domicile_frais';
-  const paidLines = sdLignesPanier();
-  const quoteItems = paidLines.map(line => line.item);
-  appendCheckoutGifts(quoteItems);
-  const quoteBody = checkoutDevisBody(quoteItems);
-  const context = checkoutDevisContext(quoteBody);
-  const quoteState = SDDevis.watch('checkout', quoteBody, renderCartPageFull);
-  if (confirmedQuote && confirmedQuote.context !== context) confirmedQuote = null;
-  const fault = quoteState?.fault;
-  if (!confirmedQuote && fault?.code === 'OUT_OF_STOCK' && Array.isArray(fault.ajustements)
-    && sdAppliquerAjustements(fault.ajustements, paidLines).length) return;
-  if (!confirmedQuote && fault?.code === 'PROMO_REFUSED' && window._appliedPromo) {
-    clearRefusedPromo(fault.reason, Number.isSafeInteger(fault.minimumMinor) ? SDDevis.number(fault.minimumMinor) : 0);
-    _renderCartPage();
-    return;
-  }
-  const quoteResponse = quoteState?.response;
-  if (piloteApplique && piloteApplique.quoteId !== quoteResponse?.quote_id) piloteApplique = null;
-  const normal = quoteResponse?.selected || null;
-  const avecPilote = piloteApplique && normal ? {
-    ...normal, discountMinor: normal.discountMinor + piloteApplique.discount, totalMinor: piloteApplique.total,
-  } : null;
-  const option = confirmedQuote?.payload || avecPilote || normal;
-  const payload = checkoutDevisPayload(option, confirmedQuote?.payload.currency || quoteResponse?.currency);
-  displayedQuote = payload ? { payload, key: JSON.stringify(quoteBody), context: confirmedQuote?.context || null } : null;
+  const _fraisSupp = _isFrais ? ((window.SD_SHIP && SD_SHIP.frais) || 6.99) : 0;
 
-  let subtotal = 0;
-  // Pré-commande : produit à la date d'expédition la plus tardive du panier
-  let _preLast = null;
-  const itemRows = entries.map(([key, qty]) => {
-    const _ri = key.indexOf('_');
-    const idStr = _ri === -1 ? key : key.slice(0, _ri);
-    const variant = _ri === -1 ? undefined : key.slice(_ri + 1);
-    const _cpd = _sdCartProducts();
-    const p = PRODUCTS.find(x => String(x.uuid || x.id) === idStr || (/^\d+$/.test(idStr) && x.id === parseInt(idStr))) || _cpd[idStr] || (window._SD_STATIC||[]).find(x => String(x.id) === idStr);
-    if (!p) return '';
-    const _pre = typeof sdPreorder === 'function' && sdPreorder(p);
-    if (_pre && (!_preLast || String(p.preorderShip || '') > String(_preLast.preorderShip || ''))) _preLast = p;
-    const v = variant ? p.variants?.find(x => x.label === variant) : p.variants?.[0];
-    const _base = v ? v.price : p.price;
-    const _onSale = !!(window.SDPrice && SDPrice.active(p));
-    const price = window.SDPrice ? SDPrice.effective(_base, p) : _base;
-    const lineState = confirmedQuote?.lines ? { response: { lines: confirmedQuote.lines } } : quoteState;
-    const quoted = SDDevis.line(lineState, String(p.uuid || idStr), variant);
-    const line = quoted ? SDDevis.number(quoted.totalMinor) : price * qty;
-    subtotal += line;
-    const _priceCell = _onSale
-      ? `<span class="cart-row-price-old">${fmtPrice(_base * qty)}</span><span class="cpr-price cart-row-price--sale">${fmtPrice(line)}</span>`
-      : `<span class="cpr-price">${fmtPrice(line)}</span>`;
-    return `
-      <div class="cart-page-row">
-        <img class="cpr-img" src="${p.photo || ''}" alt="${p.name?.[LANG] || p.name?.fr || ''}" onerror="this.style.display='none'">
-        <div class="cpr-info">
-          <div class="cpr-name">${p.name?.[LANG] || p.name?.fr || ''}</div>
-          <div class="cpr-sub">${variant || p.weight || ''}</div>
-          ${_pre ? `<div class="cpr-pre">${sdPreorderLabel()}${sdPreorderShipText(p) ? ' · ' + sdPreorderShipText(p) : ''}</div>` : ''}
-          <div style="margin-top:10px;">
-            <button class="cpr-del" onclick="removeItem('${key}');renderCartPageFull();" data-sv="Ta bort" data-fr="Supprimer" data-en="Remove">${LANG==='sv'?'Ta bort':LANG==='en'?'Remove':'Supprimer'}</button>
-          </div>
-        </div>
-        <div class="cpr-qty">
-          <button onclick="changeQty('${key}',-1);renderCartPageFull();">−</button>
-          <span>${qty}</span>
-          <button onclick="changeQty('${key}',1);renderCartPageFull();">+</button>
-        </div>
-        <div class="cpr-price-wrap" style="text-align:right;">${_priceCell}</div>
+  /* Miroir de INTERNATIONAL_COUNTRIES (back). La Suede y entre : elle
+     etait proposee au client mais facturee au tarif France. La Suisse
+     en sort — hors UE et 40 EUR TTC de port reel.
+     La liste vient de SD_SITE ; celle-ci reste en secours. */
+  const INTL_COUNTRIES = SD_SITE.intlCountries || ['ES','PT','IT','DE','NL','BE','LU','SE'];
+  const isIntl = INTL_COUNTRIES.includes(window._relayCountry || _SD_PAYS);
+  // Seuil et coût pilotés par la boutique (opération « livraison offerte » comprise).
+  // Estimation uniquement — /api/checkout recalcule et fait foi.
+  const _shipRules = window.SD_SHIP ? SD_SHIP.rules(isIntl) : { threshold: isIntl ? 50 : 29, cost: isIntl ? 9.90 : 4.90, promoActive: false, baseThreshold: isIntl ? 50 : 29 };
+  const freeThreshold = _shipRules.threshold;
+  const baseShipping  = _shipRules.cost;
+  const _shipPromoLabel = window.SD_SHIP ? SD_SHIP.label(LANG) : '';
+
+  const remaining = freeThreshold - subtotal;
+  const pct = Math.min(100, (subtotal / freeThreshold) * 100);
+  const _upProd = remaining > 0 ? _upsellPick(remaining, cartIdSet) : null;
+  const _upHtml = _upProd ? (function(){
+    const uid = _upProd.uuid || _upProd.id;
+    const _unmRaw = _upProd.name?.[LANG] || _upProd.name?.fr || '';
+    const unm = _unmRaw.length > 30 ? _unmRaw.slice(0, 30).trim() + '…' : _unmRaw;
+    const addTxt = LANG==='sv'?'Lägg till':LANG==='en'?'Add':'Ajouter';
+    const lead = LANG==='sv'?'Lägg till':LANG==='en'?'Add':'Ajoutez';
+    const tail = LANG==='sv'?'→ fri frakt':LANG==='en'?(_isFrais?'→ free shipping':'→ free delivery'):(_isFrais?'→ port offert':'→ livraison offerte');
+    return `<div class="ship-upsell">
+        <img src="${_upProd.photo||''}" onerror="this.style.display='none'" alt="">
+        <div class="ship-upsell-txt">${lead} <strong>${unm}</strong> (${fmtPrice(_upProd.price)}) ${tail}</div>
+        <button class="ship-upsell-btn" onclick="cartAddQuick('${uid}')">+ ${addTxt}</button>
       </div>`;
-  }).join('');
-  if (typeof sdAfficherPrecommande === 'function') sdAfficherPrecommande(_preLast);
+  })() : '';
+  // Produits frais : seul le port devient offert, le supplément reste.
+  const _freeShipInner = `<div class="summary-ship-text">${LANG==='sv'?`${fmtPrice(remaining)} kvar till fri frakt`:LANG==='en'?`${fmtPrice(remaining)} away from free ${_isFrais?'shipping':'delivery'}`:`Plus que ${fmtPrice(remaining)} pour ${_isFrais?'le port offert':'la livraison offerte'}`}</div>
+        <div class="summary-bar"><div class="summary-bar-fill" style="width:${pct}%"></div></div>
+        ${_upHtml}`;
+  const _freeShipTxt = _isFrais
+    ? (LANG === 'sv' ? 'Fri frakt' : LANG === 'en' ? 'Free shipping' : 'Port offert')
+    : _shipPromoLabel || (LANG === 'sv' ? 'Fri frakt' : LANG === 'en' ? 'Free delivery' : 'Livraison offerte');
+  const _freeDoneInner = `<div class="summary-ship-text" style="color:var(--moss);">${_freeShipTxt} ✓</div>`;
+  // Bandeau d'opération : rappelle l'offre tant que le seuil n'est pas atteint
+  const _promoBanner = (_shipRules.promoActive && _shipPromoLabel && remaining > 0)
+    ? `<div class="summary-ship-text" style="color:var(--lingon);font-weight:600;margin-bottom:6px;">${_shipPromoLabel}</div>`
+    : '';
+  const shipHtml = `<div class="summary-ship-bar">${_promoBanner}${remaining > 0 ? _freeShipInner : _freeDoneInner}</div>`;
 
-  if (payload) subtotal = SDDevis.number(payload.subtotalMinor);
-  const _discountMinor = payload?.discountMinor ?? 0;
-  const _fraisSuppMinor = payload?.supplementFraisMinor ?? null;
-  const _portBaseMinor = payload?.portBaseMinor ?? null;
-  const _totalMinor = payload?.totalMinor ?? null;
-  const remaining = option?.manqueFrancoMinor;
-  const freeShipNudge = remaining > 0 && !option.portBaseOffert
-    ? '<div class="summary-ship-bar"><p class="summary-ship-text">'
-      + _sdT('Plus que ', 'Only ', 'Bara ') + SDDevis.amount(remaining)
-      + _sdT(' pour le port de base offert', ' to free standard shipping', ' kvar till fri grundfrakt')
-      + '</p></div>'
-    : '';
-  const selectionCode = quoteResponse?.selection_error;
-  const quoteMessage = selectionCode === 'MIN_TOTAL'
-    ? _sdT('Montant minimum de commande non atteint.', 'Minimum order total not reached.', 'Minsta orderbelopp har inte uppnåtts.')
-    : selectionCode === 'COUNTRY_NOT_SERVED'
-      ? _sdT('Ce mode de livraison ne dessert pas ce pays.', 'This delivery method does not serve this country.', 'Leveranssättet är inte tillgängligt i landet.')
-      : SDDevis.status(quoteState);
-  const _quoteNote = confirmedQuote
-    ? _sdT('Le montant a changé. Vérifiez le nouveau devis avant de confirmer.', 'The amount has changed. Check the new quote before confirming.', 'Beloppet har ändrats. Kontrollera det nya priset innan du bekräftar.')
-    : option?.status === 'estimate'
-      ? _sdT('Estimation · prix vérifié avant le paiement', 'Estimate · price checked before payment', 'Uppskattat pris · kontrolleras före betalning')
-      : !option ? quoteMessage : '';
-  const _retryQuote = !option && quoteState?.status !== 'loading'
-    ? '<button type="button" class="promo-toggle" onclick="SDDevis.retry(\'checkout\')">'
-      + _sdT('Recalculer le devis', 'Recalculate the quote', 'Beräkna priset igen') + '</button>'
-    : '';
+  const shipping = subtotal >= freeThreshold ? 0 : baseShipping;
+  const _promoValid = !!(window._appliedPromo && subtotal >= (window._appliedPromo.min_order || 0));
+  const _discountAmt = _promoValid ? _calcPromoDiscount(window._appliedPromo, subtotal, _remisable) : 0;
+  const _isFreeShip = _promoValid && window._appliedPromo.type === 'free_shipping';
+  // Nudge "livraison gratuite" (barre + upsell), affiché en point relais où des frais s'appliquent
+  const freeShipNudge = _isFreeShip ? '' : shipHtml;
+  const _portBase = (_isFreeShip || window._deliveryMode === 'pickup') ? 0 : shipping;
+  const _effectiveShipping = _portBase + _fraisSupp;
+  const _totalToPay = Math.max(0, subtotal - _discountAmt) + _effectiveShipping;
   const _promoLabel = LANG==='sv'?'Kampanjkod':LANG==='en'?'Promo code':'Code promo';
   const _promoApplyLabel = LANG==='sv'?'Tillämpa':LANG==='en'?'Apply':'Appliquer';
   const _promoInputVal = window._appliedPromo?.code || window._promoInput || '';
-  const _promoMsgToShow = window._promoMsg;
+  const _promoMinFail = !!(window._appliedPromo && !_promoValid);
+  const _promoMsgToShow = _promoMinFail ? { ok: false, text: `${LANG==='en'?'Minimum order':LANG==='sv'?'Minsta order':'Commande minimum'} ${fmtPrice(window._appliedPromo.min_order)} ${LANG==='en'?'required':LANG==='sv'?'krävs':'requise'}` } : window._promoMsg;
   const _promoMsgHtml = _promoMsgToShow ? `<div class="promo-msg ${_promoMsgToShow.ok?'ok':(_promoMsgToShow.info?'info':'err')}" role="status">${_promoMsgToShow.text}</div>` : '';
-  const _promoDiscHtml = _discountMinor > 0
-    ? '<div class="summary-line" style="color:var(--moss)"><span>' + _sdT('Réduction', 'Discount', 'Rabatt') + '</span><span>−'
-      + SDDevis.amount(_discountMinor) + '</span></div>'
-    : '';
-
+  const _promoDiscHtml = (_promoValid && _discountAmt > 0) ? `<div class="summary-line" style="color:var(--moss)"><span>${LANG==='sv'?'Rabatt':LANG==='en'?'Discount':'Réduction'} (${window._appliedPromo.code})</span><span>−${fmtPrice(_discountAmt)}</span></div>` : ((_promoValid && _isFreeShip) ? `<div class="summary-line" style="color:var(--moss)"><span>Code ${window._appliedPromo.code}</span><span>${LANG==='sv'?'Fri frakt':LANG==='en'?'Free shipping':'Livraison offerte'}</span></div>` : '');
 
   const relayPickerHtml = window._deliveryMode === 'mondial_relay' ? (function() {
     const L = LANG || 'fr';
@@ -850,9 +624,7 @@ function _renderCartPage() {
         + (L==='en'?'Change pickup point':L==='sv'?'Byt utlämningsställe':'Changer de point relais') + '</button></div>';
     }
     let listHtml = '';
-    if (window._relayInputError) {
-      listHtml = '<div id="relay-input-error" class="relay-status err" role="alert">' + esc(window._relayInputError) + '</div>';
-    } else if (window._relayPoints === 'loading') {
+    if (window._relayPoints === 'loading') {
       listHtml = '<div class="relay-status" role="status">'+(L==='en'?'Searching for pickup points…':L==='sv'?'Söker utlämningsställen…':'Recherche des points relais…')+'</div>';
     } else if (window._relayErrMsg) {
       listHtml = '<div class="relay-status err" role="alert">'+esc(window._relayErrMsg)+' <button type="button" class="relay-retry" onclick="searchRelayPoints(window._relaySearchCp)">'+(L==='en'?'Try again':L==='sv'?'Försök igen':'Réessayer')+'</button></div>';
@@ -875,7 +647,7 @@ function _renderCartPage() {
        (lib/shipping.ts). Libellés dans la langue du visiteur. */
     const PAYS = { FR:['France','France','Frankrike'], ES:['Espagne','Spain','Spanien'], PT:['Portugal','Portugal','Portugal'], BE:['Belgique','Belgium','Belgien'], LU:['Luxembourg','Luxembourg','Luxemburg'], NL:['Pays-Bas','Netherlands','Nederländerna'], DE:['Allemagne','Germany','Tyskland'], IT:['Italie','Italy','Italien'], SE:['Suède','Sweden','Sverige'] };
     const li = L==='en' ? 1 : L==='sv' ? 2 : 0;
-    const countrySelect = '<select id="relay-country-select" class="ck-input relay-country" aria-label="'+(L==='en'?'Country':L==='sv'?'Land':'Pays')+'" onchange="setRelayCountry(this.value)">'
+    const countrySelect = '<select id="relay-country-select" class="ck-input relay-country" aria-label="'+(L==='en'?'Country':L==='sv'?'Land':'Pays')+'" onchange="window._relayCountry=this.value;window._relayPoints=null;window._selectedRelay=null;window._relaySearchCp=\'\';window._relayErrMsg=\'\';window._relayLastSearch=\'\';_saveCheckoutState();renderCartPageFull();">'
       + Object.keys(PAYS).map(c => '<option value="'+c+'"'+(window._relayCountry===c?' selected':'')+'>'+PAYS[c][li]+'</option>').join('')
       + '</select>';
     const relayErrHtml = (window._relayErr && !sel)
@@ -885,7 +657,7 @@ function _renderCartPage() {
       + relayErrHtml
       +'<div class="relay-search-row">'
       + countrySelect
-      +'<input id="relay-cp-input" class="ck-input relay-cp-input" type="text" inputmode="'+((window._relayCountry || _SD_PAYS)==='FR'?'numeric':'text')+'" autocomplete="postal-code" maxlength="10" aria-label="'+cpPlaceholder+'"'+(window._relayInputError?' aria-invalid="true" aria-describedby="relay-input-error"':'')+' placeholder="'+cpPlaceholder+'" value="'+esc(window._relaySearchCp||'')+'" oninput="_relayCpInput(this.value)" onkeydown="if(event.key===\'Enter\')searchRelayPoints(this.value)">'
+      +'<input id="relay-cp-input" class="ck-input relay-cp-input" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="10" aria-label="'+cpPlaceholder+'" placeholder="'+cpPlaceholder+'" value="'+esc(window._relaySearchCp||'')+'" oninput="_relayCpInput(this.value)" onkeydown="if(event.key===\'Enter\')searchRelayPoints(this.value)">'
       +'<button type="button" class="relay-search-btn" onclick="searchRelayPoints(document.getElementById(\'relay-cp-input\')?.value||\'\')">'+ searchTxt+'</button>'
       +'</div>'
       +listHtml
@@ -986,41 +758,33 @@ function _renderCartPage() {
 
   /* Produits frais : pourquoi pas de point relais, ce que coûte la livraison,
      et la sortie (retirer le produit) pour qui veut un point relais. */
-  const _fraisSuppTxt = SDDevis.amount((_isFrais && payload ? payload : quoteResponse?.options.find(o => o.mode === 'domicile_frais'))?.supplementFraisMinor);
+  const _fraisSuppTxt = fmtPrice((window.SD_SHIP && SD_SHIP.frais) || 6.99);
   const _fraisNoteHtml = cartHasFrais ? `<div class="pickup-only-note">${LANG==='sv'
-    ? `Din varukorg innehåller en färskvara: den skickas inte till utlämningsställen. Den levereras hem med Chronopost enligt destination (tillägg för färskvaror ${_fraisSuppTxt}), eller hämtas i ateljén. Leveransadressen anges vid betalningen.`
+    ? `Din varukorg innehåller en färskvara: den skickas inte till utlämningsställen. Den levereras hem till dig med Chronopost inom 24 h efter avsändning (tillägg för färskvaror ${_fraisSuppTxt}), eller hämtas i ateljén. Leveransadressen anges vid betalningen.`
     : LANG==='en'
-    ? `Your cart contains a fresh product, which does not travel to pickup points. Chronopost home delivery depends on your destination (fresh-product supplement ${_fraisSuppTxt}), or you collect it at the workshop. You enter the delivery address at payment.`
-    : `Votre panier contient un produit frais : il ne voyage pas en point relais. Chronopost livre à domicile selon la destination (supplément produits frais de ${_fraisSuppTxt}), ou vous le retirez à l’atelier. L’adresse de livraison vous est demandée au paiement.`}<button type="button" onclick="_retirerProduitsFrais()">${LANG==='sv'?(_fraisKeys.length>1?'Ta bort dessa varor för att välja ett utlämningsställe':'Ta bort varan för att välja ett utlämningsställe'):LANG==='en'?(_fraisKeys.length>1?'Remove these items to choose a pickup point':'Remove this item to choose a pickup point'):(_fraisKeys.length>1?'Retirer ces produits pour choisir un point relais':'Retirer ce produit pour choisir un point relais')}</button></div>` : '';
-  const _fraisOffresHtml = _isFrais && SD_SITE.conversionOffers === true && SD_SITE.conversionShippingOffers === true ? `
-    <fieldset class="promo-section">
-      <legend class="ck-label">${_sdT('Suggestions pour votre destination', 'Suggestions for your destination', 'Förslag för din destination')}</legend>
-      <label class="ck-label" for="sd-offres-frais-cp">${_sdT('Code postal', 'Postal code', 'Postnummer')}</label>
-      <input id="sd-offres-frais-cp" class="ck-input" type="text" inputmode="numeric" maxlength="5" autocomplete="postal-code"
-        value="${_sdAttr(saisieOffresFrais.codePostal)}" oninput="modifierDestinationOffresFrais('codePostal',this)">
-      <label class="ck-label" for="sd-offres-frais-ville">${_sdT('Ville', 'City', 'Ort')}</label>
-      <input id="sd-offres-frais-ville" class="ck-input" type="text" maxlength="60" autocomplete="address-level2"
-        value="${_sdAttr(saisieOffresFrais.ville)}" oninput="modifierDestinationOffresFrais('ville',this)">
-      <button type="button" class="promo-btn" onclick="verifierOffresFrais()">${_sdT('Vérifier les suggestions', 'Check suggestions', 'Kontrollera förslagen')}</button>
-      <p id="sd-offres-frais-statut" class="eur-note" role="status"></p>
-    </fieldset>` : '';
-  const _homeShipLabel = SDDevis.amount((_isFrais && payload ? payload : quoteResponse?.options.find(o => o.mode === 'domicile_frais'))?.shippingMinor);
+    ? `Your cart contains a fresh product, which does not travel to pickup points. Chronopost delivers it to your home within 24 h of dispatch (fresh-product supplement ${_fraisSuppTxt}), or you collect it at the workshop. You enter the delivery address at payment.`
+    : `Votre panier contient un produit frais : il ne voyage pas en point relais. Chronopost vous le livre à domicile en 24 h après l’expédition (supplément produits frais de ${_fraisSuppTxt}), ou vous le retirez à l’atelier. L’adresse de livraison vous est demandée au paiement.`}<button type="button" onclick="_retirerProduitsFrais()">${LANG==='sv'?(_fraisKeys.length>1?'Ta bort dessa varor för att välja ett utlämningsställe':'Ta bort varan för att välja ett utlämningsställe'):LANG==='en'?(_fraisKeys.length>1?'Remove these items to choose a pickup point':'Remove this item to choose a pickup point'):(_fraisKeys.length>1?'Retirer ces produits pour choisir un point relais':'Retirer ce produit pour choisir un point relais')}</button></div>` : '';
+  const _homeShipLabel = fmtPrice(((_isFreeShip || subtotal >= freeThreshold) ? 0 : baseShipping) + ((window.SD_SHIP && SD_SHIP.frais) || 6.99));
 
   /* Click & Collect : où et comment, dès le choix (CGV art. livraison) */
   const _pickupInfoHtml = window._deliveryMode === 'pickup' ? `<div class="pickup-info">${LANG==='sv'?'Gratis upphämtning i vår ateljé i Étoile-sur-Rhône (Drôme). Vi kontaktar dig efter beställningen för att boka en tid.':LANG==='en'?'Free pickup at our workshop in Étoile-sur-Rhône (Drôme). We contact you after your order to book a time.':'Retrait gratuit à notre atelier d’Étoile-sur-Rhône (Drôme), sur rendez-vous : nous vous contactons après la commande pour fixer le créneau.'}</div>` : '';
 
-  const _relayShipLabel = SDDevis.amount((window._deliveryMode === 'mondial_relay' && payload ? payload : quoteResponse?.options.find(o => o.mode === 'mondial_relay'))?.shippingMinor);
+  const _relayShipLabel = (_isFreeShip || subtotal >= freeThreshold) ? (LANG==='sv'?'Gratis':LANG==='en'?'Free':'Offerte') : fmtPrice(baseShipping);
   const _payBtnLabel = window._payInFlight ? '…' : _payLabel();
+  window._lastTotal = _totalToPay;
+  window._lastSubtotal = subtotal;
   const _noteOpen = !!(window._noteOpen || (window._orderNote || '').trim());
   const _promoOpen = !!(window._promoOpen || _promoInputVal || _promoMsgToShow);
-  const _shipLineVal = SDDevis.amount(_portBaseMinor);
+  const _shipLineVal = window._deliveryMode === 'pickup'
+    ? `<span style="color:var(--moss)">${LANG==='sv'?'Gratis':LANG==='en'?'Free':'Gratuit'}</span>`
+    : _portBase === 0 ? `<span style="color:var(--moss)">${LANG==='sv'?'Gratis':LANG==='en'?'Free':'Offerte'}</span>` : fmtPrice(_portBase);
   const _shipLineLbl = (LANG==='sv'?'Leverans':LANG==='en'?'Shipping':'Livraison')
     + (window._deliveryMode === 'mondial_relay' && window._relayCarrierName ? ` <small style="color:var(--dust)">(${_sdAttr(window._relayCarrierName)})</small>` : '')
-    + (_isFrais ? ` <small style="color:var(--dust)">(Chronopost)</small>` : '');
+    + (_isFrais ? ` <small style="color:var(--dust)">(Chronopost 24 h)</small>` : '');
   // Le supplément frais sur sa propre ligne : le client voit ce qui reste dû port offert.
   const _fraisLineHtml = _isFrais ? `<div class="summary-line">
           <span>${LANG==='sv'?'Tillägg för färskvaror':LANG==='en'?'Fresh-product supplement':'Supplément produits frais'}</span>
-          <span>${SDDevis.amount(_fraisSuppMinor)}</span>
+          <span>${fmtPrice(_fraisSupp)}</span>
         </div>` : '';
 
   root.innerHTML = `
@@ -1032,6 +796,7 @@ function _renderCartPage() {
           <span data-sv="Pris" data-fr="Prix" data-en="Price">${LANG==='sv'?'Pris':LANG==='en'?'Price':'Prix'}</span>
         </div>
         ${itemRows}
+        ${_packSuggestHtml(entries)}
         ${_giftBlockHtml}
       </div>
 
@@ -1039,7 +804,7 @@ function _renderCartPage() {
         <h2 class="summary-title" data-sv="Orderöversikt" data-fr="Récapitulatif" data-en="Order summary">${LANG==='sv'?'Orderöversikt':LANG==='en'?'Order summary':'Récapitulatif'}</h2>
         <div class="delivery-toggle" role="group" aria-label="${LANG==='sv'?'Leveranssätt':LANG==='en'?'Delivery method':'Mode de livraison'}">
           ${cartHasFrais ? `<button type="button" class="dt-btn${_isFrais?' active':''}" aria-pressed="${_isFrais}" onclick="setDeliveryMode('domicile_frais');renderCartPageFull()">
-            ${LANG==='sv'?'Chronopost hem':LANG==='en'?'Chronopost home':'Chronopost domicile'}<small>${_homeShipLabel}</small>
+            ${LANG==='sv'?'Chronopost hem':LANG==='en'?'Chronopost home':'Chronopost domicile'}<small>${_homeShipLabel} · 24 h</small>
           </button>` : `<button type="button" class="dt-btn${window._deliveryMode==='mondial_relay'?' active':''}" aria-pressed="${window._deliveryMode==='mondial_relay'}"${cartHasPickupOnly?' disabled':''} onclick="setDeliveryMode('mondial_relay');renderCartPageFull()">
             ${LANG==='sv'?'Utlämningsställe':LANG==='en'?'Pickup point':'Point relais'}<small>${_relayShipLabel}</small>
           </button>`}
@@ -1049,7 +814,6 @@ function _renderCartPage() {
         </div>
         ${_pickupOnlyHtml}
         ${_fraisNoteHtml}
-        ${_fraisOffresHtml}
         ${_pickupInfoHtml}
         ${relayPickerHtml}
         <div class="summary-line">
@@ -1074,17 +838,15 @@ function _renderCartPage() {
         </div>
         <div class="summary-line total">
           <span>Total</span>
-          <span>${SDDevis.amount(_totalMinor)}${payload ? sdSekSpan(SDDevis.number(_totalMinor)) : ''} </span>
+          <span>${fmtPrice(_totalToPay)}${sdSekSpan(_totalToPay)}</span>
         </div>
-        ${_quoteNote ? `<p class="eur-note" role="status">${_quoteNote}</p>` : ''}
-        ${_retryQuote}
         ${LANG==='sv' && SD_SITE.currency==='EUR' ? '<p class="eur-note">Du betalar i euro (EUR). Beloppet i kronor är ungefärligt: din bank räknar om det.</p>' : ''}
         <div class="checkout-email">
           <label class="ck-label" for="checkout-email-input">${LANG==='sv'?'Din e-postadress':LANG==='en'?'Your email':'Votre email'}</label>
-          <input id="checkout-email-input" class="ck-input" type="email" autocomplete="email" inputmode="email" required aria-describedby="checkout-email-help checkout-email-err" value="${_sdAttr(window._custEmail||'')}" oninput="updateCheckoutEmail(this)" onchange="_revaliderCodePromo()" placeholder="${LANG==='sv'?'namn@exempel.se':LANG==='en'?'name@example.com':'prenom@exemple.fr'}">
+          <input id="checkout-email-input" class="ck-input" type="email" autocomplete="email" inputmode="email" required aria-describedby="checkout-email-help checkout-email-err" value="${_sdAttr(window._custEmail||'')}" oninput="_sdEmailSaisi(this)" onchange="_revaliderCodePromo()" placeholder="${LANG==='sv'?'namn@exempel.se':LANG==='en'?'name@example.com':'prenom@exemple.fr'}">
           <div id="checkout-email-err" role="alert" style="font-family:var(--font-body);font-size:14px;color:#8E2A20;margin-top:6px;"></div>
           <p id="checkout-email-help" style="font-family:var(--font-body);font-size:13px;line-height:1.5;color:var(--dust);margin:6px 0 16px;">${LANG==='sv'?'För din orderbekräftelse.':LANG==='en'?'For your order confirmation.':'Pour votre confirmation de commande.'}</p>
-          <label class="ck-optin"><input type="checkbox" id="checkout-optin"${newsletterOptInEmail && newsletterOptInEmail === (window._custEmail || '').toLowerCase()?' checked':''} onchange="setNewsletterOptIn(this)"> <span>${LANG==='sv'?'Jag vill få nyheter och erbjudanden (ungefär ett mejl i veckan, avsluta med ett klick).':LANG==='en'?'Send me new arrivals and offers (about one email a week, unsubscribe in one click).':'Je veux recevoir les nouveautés et offres (environ un e-mail par semaine, désinscription en un clic).'}</span></label>
+          <label class="ck-optin"><input type="checkbox" id="checkout-optin"${window._optinEmail && window._optinEmail === (window._custEmail || '').toLowerCase()?' checked':''} onchange="_sdOptinChange(this)"> <span>${LANG==='sv'?'Jag vill få nyheter och erbjudanden (ungefär ett mejl i veckan, avsluta med ett klick).':LANG==='en'?'Send me new arrivals and offers (about one email a week, unsubscribe in one click).':'Je veux recevoir les nouveautés et offres (environ un e-mail par semaine, désinscription en un clic).'}</span></label>
         </div>
         <details class="order-note"${_noteOpen?' open':''} ontoggle="window._noteOpen=this.open">
           <summary>${LANG==='sv'?'Lägg till en kommentar':LANG==='en'?'Add a note to your order':'Ajouter une note à la commande'}</summary>
@@ -1092,27 +854,28 @@ function _renderCartPage() {
           <textarea id="order-note-input" class="ck-input" rows="3" maxlength="500" oninput="window._orderNote=this.value;_saveCheckoutState()" placeholder="${LANG==='sv'?'T.ex. present, särskilda instruktioner…':LANG==='en'?'E.g. gift, special instructions…':'Ex : cadeau, instruction particulière…'}">${_sdAttr(window._orderNote||'')}</textarea>
         </details>
         <div class="pay-error${window._payErr?' show':''}" id="pay-error" role="alert">${_sdAttr(window._payErr||'')}</div>
-        <button type="button" class="btn-pay" onclick="doCheckout()"${window._payInFlight || !displayedQuote?' disabled':''}>${_payBtnLabel}</button>
+        <button type="button" class="btn-pay" onclick="doCheckout()"${window._payInFlight?' disabled':''}>${_payBtnLabel}</button>
         <p class="pay-cgv">${LANG==='sv'?'Genom att bekräfta godkänner du våra <a href="/cgv" target="_blank" rel="noopener">villkor</a>.':LANG==='en'?'By confirming, you accept our <a href="/cgv" target="_blank" rel="noopener">terms of sale</a>.':'En validant, vous acceptez les <a href="/cgv" target="_blank" rel="noopener">CGV</a>.'}</p>
         <div class="btn-pay-sec">
           <svg width="10" height="12" viewBox="0 0 10 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="5" width="8" height="6" rx="1"/><path d="M3 5V3.5a2 2 0 0 1 4 0V5"/></svg>
           <span>${LANG==='sv'?'Säker betalning via Stripe':LANG==='en'?'Secure payment via Stripe':'Paiement sécurisé via Stripe'}</span>
         </div>
         <div class="pay-methods" aria-label="${LANG==='sv'?'Godkända betalsätt':LANG==='en'?'Accepted payment methods':'Moyens de paiement acceptés'}">${sdPayLogos('pay-m')}</div>
+        <div style="text-align:center;font-family:var(--font-body);font-size:13px;color:var(--dust);margin-top:10px;">${LANG==='sv'?'Betala i 3 eller 4 delar med Klarna eller Scalapay (enligt villkor) vid betalningen.':LANG==='en'?'Pay in 3 or 4 instalments with Klarna or Scalapay (subject to eligibility) at checkout.':'Paiement en 3 ou 4 fois avec Klarna ou Scalapay (selon éligibilité), proposé à l’étape du paiement.'}</div>
         <ul class="trust-list">
-          <li>${_TRUST_CHK}${window._deliveryMode==='pickup'?(LANG==='sv'?'Upphämtning efter överenskommelse':LANG==='en'?'Pickup by appointment':'Retrait sur rendez-vous'):(typeof sdPauseActive==='function'&&sdPauseActive())?sdPauseTexte('envoi'):(LANG==='sv'?'Skickas inom 1–2 arbetsdagar':LANG==='en'?'Ships within 1–2 working days':'Expédié sous 24 à 48 h ouvrées')}</li>
+          <li>${_TRUST_CHK}${window._deliveryMode==='pickup'?(LANG==='sv'?'Upphämtning efter överenskommelse':LANG==='en'?'Pickup by appointment':'Retrait sur rendez-vous'):(LANG==='sv'?'Skickas inom 1–2 arbetsdagar':LANG==='en'?'Ships within 1–2 working days':'Expédié sous 24 à 48 h ouvrées')}</li>
           <li>${_TRUST_CHK}${LANG==='sv'?'Äkta svenska produkter':LANG==='en'?'Authentic Swedish products':'Produits suédois authentiques'}</li>
           <li>${_TRUST_CHK}${LANG==='sv'?'Kundservice som hjälper dig':LANG==='en'?'Responsive customer service':'Service client à votre écoute'}</li>
         </ul>
       </div>
 
       <div class="cart-page-more">
+        ${_crossSellHtml(cartIdSet)}
         <div style="margin-top:24px;">
           <a href="/boutique" class="cart-continue">← ${LANG==='sv'?'Fortsätt handla':LANG==='en'?'Continue shopping':'Continuer mes achats'}</a>
         </div>
       </div>
     </div>`;
-  offresPanier(quoteBody, confirmedQuote ? null : quoteResponse);
 }
 
 /* Retire les produits « retrait uniquement » et rend la livraison possible */
@@ -1127,6 +890,15 @@ function _retirerProduitsFrais() {
   (window._fraisKeys || []).forEach(k => removeItem(k));
   setDeliveryMode('mondial_relay');
   renderCartPageFull();
+}
+
+function _calcPromoDiscount(promo, sub, remisable) {
+  if (!promo) return 0;
+  // Code fidélité, code ami : pas sur les articles déjà en promotion.
+  if (promo.hors_promo && remisable != null) sub = remisable;
+  if (promo.type === 'percent') return Math.round(Math.min(sub, (sub * promo.value) / 100) * 100) / 100;
+  if (promo.type === 'fixed') return Math.min(sub, promo.value);
+  return 0;
 }
 
 /* Motif d'un code refusé — par /api/promo/validate ou par le checkout. */
@@ -1146,13 +918,6 @@ function _promoRefus(reason, minOrder) {
     only_promo_items: L==='en'?'This code does not apply to items already on sale':L==='sv'?'Koden gäller inte varor som redan är rabatterade':'Ce code ne s’applique pas aux articles déjà en promotion',
   };
   return MSG[reason] || MSG.invalid;
-}
-
-function clearRefusedPromo(reason, minOrder) {
-  window._appliedPromo = null;
-  window._promoOpen = true;
-  window._promoMsg = { ok: false, text: _promoRefus(reason, minOrder) };
-  _saveCheckoutState();
 }
 
 /* Code fidélité ou code ami : sa validité dépend de l'email du panier.
@@ -1243,76 +1008,42 @@ async function applyPromoCode() {
   }
 }
 
-async function searchRelayPoints(value) {
-  const cp = normalizeRelayPostalCode(value);
-  const pays = window._relayCountry || _SD_PAYS;
-  const lang = LANG || 'fr';
-  const valid = pays === 'FR' ? /^\d{5}$/.test(cp) : /^[A-Z0-9][A-Z0-9 -]{2,8}[A-Z0-9]$/.test(cp);
-  if (!valid) {
-    cancelRelayRequest();
-    _relayResultKey = null;
-    window._relayPoints = null;
-    window._relayErrMsg = '';
-    window._relayInputError = pays === 'FR'
-      ? { fr: 'Saisissez un code postal à 5 chiffres.', en: 'Enter a 5-digit postal code.', sv: 'Ange ett femsiffrigt postnummer.' }[lang]
-      : { fr: 'Vérifiez le code postal saisi.', en: 'Check the postal code you entered.', sv: 'Kontrollera postnumret du angav.' }[lang];
-    renderCartPageFull();
-    document.getElementById('relay-cp-input')?.focus({ preventScroll: true });
-    return;
-  }
-
-  const key = [pays, cp, lang].join(':');
-  if (_relayRequest?.key === key || _relayResultKey === key) return;
-  cancelRelayRequest();
-  _relayResultKey = null;
-  const request = { key, controller: typeof AbortController === 'function' ? new AbortController() : null };
-  _relayRequest = request;
-  window._relaySearchCp = cp;
+async function searchRelayPoints(cp) {
+  if (!cp || cp.trim().length < 4) return;
+  window._relaySearchCp = cp.trim();
+  window._relayLastSearch = cp.trim();
   window._relayPoints = 'loading';
   window._relayErrMsg = '';
-  window._relayInputError = '';
-  window._relayChanging = true; // Le point déjà choisi reste valable tant qu'il n'est pas remplacé.
+  window._relayChanging = true;   // l'ancien point reste valable tant qu'aucun autre n'est choisi
   _saveCheckoutState();
   renderCartPageFull();
-
-  const base = SD_SITE.api || window.SD_API_URL || 'https://admin.swedishcravings.fr';
-  const query = new URLSearchParams({ cp, country: pays, lang });
-  let timer;
+  const L = LANG || 'fr';
+  const BASE = SD_SITE.api || window.SD_API_URL || 'https://admin.swedishcravings.fr';
+  const pays = window._relayCountry || _SD_PAYS;
   try {
-    const read = async () => {
-      const res = await sdFetch(base + '/api/logspher/relay-points?' + query, {
-        signal: request.controller?.signal,
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return res.json();
-    };
-    const timeout = new Promise((resolve, reject) => {
-      timer = setTimeout(() => {
-        if (request.controller) request.controller.abort();
-        reject(new Error('Pickup point search timed out'));
-      }, 12000);
-    });
-    const data = await Promise.race([read(), timeout]);
-    if (_relayRequest !== request) return;
-    if (!data || typeof data !== 'object') throw new Error('Invalid pickup point response');
-    const points = Array.isArray(data) ? data : (Array.isArray(data.points) ? data.points : []);
-    window._relayPoints = points;
-    window._relayErrMsg = (!points.length && data.erreur) ? String(data.erreur) : '';
+    /* Le panier n'interrogeait que Mondial Relay : il ne pouvait donc
+       proposer que ses points, meme la ou un autre transporteur est
+       moins cher — Shop2Shop est a 6,59 EUR vers l'Italie contre 7,88,
+       et il est le seul a desservir la Suede. La route ci-dessous
+       demande a UGO le transporteur le moins cher du pays, puis ne
+       renvoie que SES points : un point relais appartient a un
+       transporteur, le choix du point est donc celui du transporteur. */
+    var res = await sdFetch(BASE + '/api/logspher/relay-points?cp=' + encodeURIComponent(cp.trim()) + '&country=' + encodeURIComponent(pays) + '&lang=' + encodeURIComponent(L));
+    var data = res.ok ? await res.json() : null;
+    if (!data) throw new Error('HTTP ' + res.status);
+    var pts = Array.isArray(data) ? data : (data.points || []);
+    window._relayPoints = pts;
+    /* Service du transporteur indisponible : on le dit, avec « Réessayer »,
+       au lieu de laisser croire qu'il n'y a aucun point près de chez lui. */
+    window._relayErrMsg = (!pts.length && data.erreur) ? String(data.erreur) : '';
     window._relayCarrierName = data.carrier_name || '';
     window._relayPriceTE = data.price_te != null ? data.price_te : null;
-    if (!window._relayErrMsg) _relayResultKey = key;
-  } catch (e) {
-    if (_relayRequest !== request) return;
+  } catch(e) {
     window._relayPoints = [];
-    window._relayErrMsg = lang === 'en' ? 'Pickup points could not be loaded.' : lang === 'sv' ? 'Utlämningsställena kunde inte laddas.' : 'Les points relais n’ont pas pu être chargés.';
-  } finally {
-    clearTimeout(timer);
-    if (_relayRequest === request) {
-      _relayRequest = null;
-      _saveCheckoutState();
-      renderCartPageFull();
-    }
+    window._relayErrMsg = L==='en' ? 'Pickup points could not be loaded.' : L==='sv' ? 'Utlämningsställena kunde inte laddas.' : 'Les points relais n’ont pas pu être chargés.';
   }
+  _saveCheckoutState();
+  renderCartPageFull();
 }
 
 function selectRelay(i) {
@@ -1344,7 +1075,34 @@ async function doCheckout() {
   const _lignes = sdLignesPanier();
   const items = _lignes.map(l => l.item);
 
-  appendCheckoutGifts(items);
+  // Cadeau offert : envoyé si un choix est fait et le seuil atteint (revalidé côté serveur)
+  try {
+    if ((window._giftOffers || []).length) {
+      let _sub = 0;
+      Object.entries(cart).filter(([, q]) => q > 0).forEach(([key, qty]) => {
+        const ri = key.indexOf('_'); const idStr = ri === -1 ? key : key.slice(0, ri);
+        const _cpd = _sdCartProducts();
+        const p = PRODUCTS.find(x => String(x.uuid || x.id) === idStr || (/^\d+$/.test(idStr) && x.id === parseInt(idStr))) || _cpd[idStr] || (window._SD_STATIC || []).find(x => String(x.id) === idStr);
+        if (!p) return;
+        const variant = ri === -1 ? undefined : key.slice(ri + 1);
+        const v = variant ? (p.variants || []).find(x => x.label === variant) : (p.variants || [])[0];
+        _sub += ((v ? v.price : p.price) || 0) * qty;
+      });
+      /* Le serveur revalide et tranche : on n'envoie que ce qui est
+         mérité selon la même règle, un article par cadeau. */
+      /* Chaque cadeau part avec son offre : le serveur ne le sert
+         qu'au titre de celle-ci. */
+      window._giftOffers.forEach(function(offer){
+        const _earned = giftEarned(offer, cart, _sub);
+        (window._giftChoicesBy[offer.id] || []).slice(0, _earned).forEach(function(gid){
+          if ((offer.products || []).some(p => p.id === gid)) {
+            items.push({ id: gid, quantity: 1, gift: true, offer_id: offer.id });
+          }
+        });
+      });
+    }
+  } catch(e) {}
+
   if (items.length === 0) return;
 
   /* Email obligatoire avant Stripe : il sert à la confirmation ET à la
@@ -1376,26 +1134,14 @@ async function doCheckout() {
     return;
   }
 
-  const quoteBody = checkoutDevisBody(items);
-  const context = checkoutDevisContext(quoteBody);
-  const quote = displayedQuote;
-  if (!quote || quote.key !== JSON.stringify(quoteBody) || (quote.context && quote.context !== context)) {
-    renderCartPageFull();
-    _showPayError(_sdT('Vérifiez le devis avant de confirmer.', 'Review the quote before confirming.', 'Kontrollera priset innan du bekräftar.'));
-    return;
-  }
   if (typeof sdTrackBeginCheckout === 'function') sdTrackBeginCheckout();
 
   // Proceed to Stripe checkout — Stripe collecte email/nom/téléphone/adresse
-  const checkoutCart = typeof sdCheckoutCartSnapshot === 'function' ? sdCheckoutCartSnapshot() : null;
-  if (typeof sdRegisterOperationalCart === 'function') sdRegisterOperationalCart();
-  const suitTentative = SD_SITE.conversionCheckoutAttempts === true;
-  const attempt = suitTentative ? sdCheckoutAttempt(checkoutCart) : null;
-  if (suitTentative && !attempt) {
-    _showPayError(_sdT('Le panier doit être chargé à nouveau pour ouvrir le paiement.', 'Reload the cart to open payment.', 'Ladda kundvagnen igen för att öppna betalningen.'));
-    return;
-  }
   _setPayBusy(true);
+  /* Photo du panier envoyé au paiement : la page de confirmation (sd-succes.js)
+     ne vide le panier, et ne le marque « payé » dans Paniers en cours, que si
+     elle retrouve cette photo, rattachée à la commande. */
+  const checkoutCart = typeof sdCheckoutCartSnapshot === 'function' ? sdCheckoutCartSnapshot() : null;
   try {
     const res = await sdFetch(BASE + '/api/checkout', {
       method: 'POST',
@@ -1407,14 +1153,12 @@ async function doCheckout() {
         customer_email: _email,
         lang: LANG,
         // Case « nouveautés » cochée : inscription à la newsletter au paiement.
-        newsletter_optin: newsletterOptInEmail === _email.toLowerCase(),
+        newsletter_optin: window._optinEmail === _email.toLowerCase(),
         // Arrivée par un email de relance : le serveur y retrouve le cadeau éventuel.
         ...(window._reprise ? { reprise: window._reprise } : {}),
         promo_code: window._appliedPromo?.code || null,
-        // Les montants affichés doivent correspondre au nouveau calcul avant Stripe.
-        devis_accepte: quote.payload,
-        ...(attempt ? { checkout_attempt: attempt } : {}),
-        ...(attempt && piloteApplique ? { conversion_pilot: piloteApplique.choix } : {}),
+        // Sous-total affiché : le serveur note tout écart avec le sien (logs).
+        ...(window._lastSubtotal != null ? { sous_total: Math.round(window._lastSubtotal * 100) / 100 } : {}),
         customer_note: (window._orderNote || '').trim() || null,
         ...(window._deliveryMode === 'mondial_relay' && window._selectedRelay ? {
           relay_point_id: window._selectedRelay.id,
@@ -1426,20 +1170,19 @@ async function doCheckout() {
       }),
     });
     const data = await res.json().catch(() => ({}));
-    if (res.ok && data.url) {
-      // Un retour annulé peut encore afficher l'aide. Un retour payé doit
-      // correspondre à la version du panier envoyée avant cet appel.
+    if (data.url) {
+      // Repère : on part vers Stripe. Si le client revient ici sans avoir
+      // payé (cancel_url = panier), app.js proposera l'aide WhatsApp Victoria.
       try { sessionStorage.setItem('sd_from_stripe', '1'); } catch (e) {}
+      // Le panier suivi est désormais celui de cette commande : un panier
+      // rempli ensuite (retour sans payer, nouvel achat) part sous un nouvel identifiant.
+      try { localStorage.removeItem('sd_cart_sid'); } catch (e) {}
       if (typeof sdRememberCheckoutCart === 'function') sdRememberCheckoutCart(data.order_id, checkoutCart);
       window.location.href = data.url;
       return;                              // le bouton reste « … » jusqu'au départ
     }
     _setPayBusy(false);
-    if (data.code === 'QUOTE_CHANGED' && checkoutDevisPayload(data.devis, data.devis?.currency)) {
-      confirmedQuote = { context, payload: data.devis, lines: Array.isArray(data.lines) ? data.lines : null };
-      renderCartPageFull();
-      document.querySelector('.cart-page-summary .total')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    } else if (data.code === 'OUT_OF_STOCK' && Array.isArray(data.ajustements) && data.ajustements.length) {
+    if (data.code === 'OUT_OF_STOCK' && Array.isArray(data.ajustements) && data.ajustements.length) {
       /* Le panier se recale seul sur la réponse du serveur (articles
          épuisés retirés, quantités réduites) : le total affiché change, le
          bandeau dit pourquoi, et le client relit le nouveau montant avant
@@ -1464,47 +1207,18 @@ async function doCheckout() {
       /* Code refusé au dernier moment (email changé, ami déjà client, code
          épuisé…) : on le dit sous le champ du code plutôt que de faire
          payer plein tarif sans prévenir. */
-      clearRefusedPromo(data.reason, data.min_order);
+      window._appliedPromo = null;
+      window._promoOpen = true;
+      window._promoMsg = { ok: false, text: _promoRefus(data.reason, data.min_order) };
+      _saveCheckoutState();
       renderCartPageFull();
       document.getElementById('promo-input')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    } else if (data.code === 'CHECKOUT_PILOT_UNAVAILABLE') {
-      piloteApplique = null;
-      SDDevis.retry('checkout');
-      _showPayError(_sdT('L’offre de recette est indisponible. Vérifiez le nouveau devis.', 'The test offer is unavailable. Check the latest quote.', 'Testerbjudandet är inte tillgängligt. Kontrollera det nya priset.'));
-    } else if (attempt && data.code === 'CHECKOUT_STOCK_CONFLICT') {
-      sdCloseCheckoutAttempt(attempt);
-      SDDevis.retry('checkout');
-      _showPayError(_sdT('Un article a été réservé entre-temps. Vérifiez le panier et choisissez une autre quantité ou un autre article.', 'An item has just been reserved. Review the cart and choose another quantity or item.', 'En vara har precis reserverats. Kontrollera kundvagnen och välj ett annat antal eller en annan vara.'));
-    } else if (attempt && data.code === 'CHECKOUT_ATTEMPT_CLOSED') {
-      sdCloseCheckoutAttempt(attempt);
-      _showPayError(_sdT('La session précédente est terminée. Vérifiez le panier avant de réessayer.', 'The previous session has ended. Review your cart before trying again.', 'Den förra sessionen har avslutats. Kontrollera kundvagnen innan du försöker igen.'));
-    } else if (attempt && data.code === 'CHECKOUT_ALREADY_PAID') {
-      _showPayError(_sdT('Ce panier a déjà été payé. Confirmez si vous souhaitez créer un autre panier avec les articles affichés.',
-        'This cart has already been paid. Confirm if you want to start another cart with the items shown.',
-        'Den här kundvagnen är redan betald. Bekräfta om du vill skapa en ny med varorna som visas.'));
-      const restart = document.getElementById('sd-new-cart-after-payment');
-      if (restart) {
-        restart.hidden = false;
-        restart.textContent = _sdT('Créer un nouveau panier', 'Start a new cart', 'Skapa en ny kundvagn');
-        restart.onclick = () => {
-          restart.hidden = true;
-          localStorage.removeItem(SD_CHECKOUT_ATTEMPT_KEY);
-          localStorage.removeItem(SD_OPERATIONAL_CART_KEY);
-          if (SD_SITE.conversionCartRegistration === true && typeof crypto?.randomUUID === 'function') {
-            localStorage.setItem(SD_OPERATIONAL_CART_KEY, JSON.stringify({ id: crypto.randomUUID(), pending: true }));
-          }
-          saveCart();
-          _showPayError('');
-        };
-      }
-    } else if (attempt && /^CHECKOUT_(ACTIVE|ATTEMPT_CHANGED|RECONCILIATION_REQUIRED)$/.test(data.code || '')) {
-      _showPayError(_sdT('Un paiement a déjà été ouvert pour ce panier. Vérifiez son statut avant de réessayer.', 'A payment has already started for this cart. Check its status before trying again.', 'En betalning har redan påbörjats för den här kundvagnen. Kontrollera statusen innan du försöker igen.'));
     } else if (data.code === 'RELAY_POINT_REQUIRED') {
       window._relayErr = true;
       window._selectedRelay = null;
       renderCartPageFull();
       document.querySelector('.relay-picker')?.scrollIntoView({ block: 'center' });
-    } else if (data.error && /^(BAD_EMAIL|PICKUP_ONLY|COUNTRY_NOT_SERVED|BAD_QUANTITY|FRESH_HOME_ONLY|FRESH_DELIVERY_ONLY|MIN_TOTAL|PRODUCTS_NOT_FOUND|SUBTOTAL_INVALID)$/.test(data.code || '')) {
+    } else if (data.error && /^(BAD_EMAIL|PICKUP_ONLY|COUNTRY_NOT_SERVED|BAD_QUANTITY|FRESH_HOME_ONLY|FRESH_DELIVERY_ONLY)$/.test(data.code || '')) {
       // Refus métier : le serveur envoie déjà le message dans la langue du client.
       _showPayError(String(data.error));
     } else {
@@ -1523,7 +1237,7 @@ async function doCheckout() {
 function _setPayBusy(on) {
   window._payInFlight = !!on;
   document.querySelectorAll('.btn-pay').forEach(function (b) {
-    b.disabled = !!on || !displayedQuote;
+    b.disabled = !!on;
     b.textContent = on ? '…' : (b.id === 'pay-bar-btn' ? _payBarLabel() : _payLabel());
   });
 }
