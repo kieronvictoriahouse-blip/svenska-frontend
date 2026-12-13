@@ -1013,35 +1013,54 @@ const SDDevis = (function () {
 /* Les lignes échappées gardent leurs actions par délégation.
    Le total livré est lu dans la réponse du devis serveur. */
 function _sdCartLineProd(idStr){const cp=_sdCartProducts();return PRODUCTS.find(x=>String(x.uuid||x.id)===idStr||(/^\d+$/.test(idStr)&&x.id===parseInt(idStr,10)))||cp[idStr]||(window._SD_STATIC||[]).find(x=>String(x.id)===idStr);}
+/* RETOUR TEMPORAIRE (audit P0 v2, 13/12/2026) : tiroir du panier de e9dc663
+   (barre vers la livraison offerte + suggestions, sans devis serveur ni « Total estimé »).
+   Prix, port et stock restent recalculés par le serveur au paiement (/api/checkout). */
+/* Suggestions pour atteindre la livraison offerte : l'épicerie d'abord, puis
+   un article Maison (serviettes, petit prix) en dernier. Jamais un article
+   épuisé, déjà dans le panier, une box ou un produit à plusieurs formats. */
+function _sdDrawerSuggestions(remaining){
+  if(!(remaining>0))return[];
+  const inCart={};Object.keys(cart).forEach(k=>{const i=k.indexOf('_');inCart[i===-1?k:k.slice(0,i)]=1;});
+  const eff=p=>window.SDPrice?SDPrice.effective(p.price,p):p.price;
+  const pool=(PRODUCTS||[]).filter(p=>p&&p.uuid&&!inCart[String(p.uuid)]&&!sdIsOut(p)&&p.price>0&&!(p.variants&&p.variants.length>1)&&(p.tags||[]).indexOf('box')===-1);
+  const rank=(a,b)=>{const ua=eff(a)>=remaining?0:1,ub=eff(b)>=remaining?0:1;if(ua!==ub)return ua-ub;if(!!a.bestseller!==!!b.bestseller)return a.bestseller?-1:1;return eff(a)-eff(b);};
+  const food=pool.filter(p=>!sdIsHomeProduct(p)).sort(rank),home=pool.filter(sdIsHomeProduct).sort(rank);
+  return home.length?food.slice(0,2).concat(home.slice(0,1)):food.slice(0,3);
+}
+function _sdDrawerSuggHTML(remaining){
+  const list=_sdDrawerSuggestions(remaining);if(!list.length)return'';
+  return`<section class="cart-sugg" aria-labelledby="cart-sugg-t"><h3 class="cart-sugg-title" id="cart-sugg-t">${_sdT('Pour compléter votre panier','To complete your order','Komplettera din beställning')}</h3><ul class="cart-sugg-list">${list.map(p=>{const name=(p.name&&(p.name[LANG]||p.name.fr))||'';const sale=!!(window.SDPrice&&SDPrice.active(p));const e=window.SDPrice?SDPrice.effective(p.price,p):p.price;const unlock=e>=remaining;return`<li class="cart-sugg-item">${p.photo?`<img src="${_sdAttr(sdThumb(p.photo,300))}" alt="" width="44" height="44" loading="lazy" decoding="async">`:'<span class="cart-sugg-ph"></span>'}<span class="cart-sugg-text"><a class="cart-sugg-name" href="${_sdAttr(sdProductUrl(p))}" onclick="closeCart(false)">${_sdAttr(name)}</a><span class="cart-sugg-meta"><span class="cart-sugg-price${sale?' prod-price--sale':''}">${fmtPrice(e)}</span>${unlock?`<span class="cart-sugg-unlock">${_sdT('livraison offerte avec cet article','free delivery with this item','fri frakt med denna vara')}</span>`:''}</span></span><button type="button" class="cart-sugg-add" data-sugg-add="${_sdAttr(p.uuid)}" aria-label="${_sdAttr(_sdT('Ajouter au panier : ','Add to cart: ','Lägg i korgen: ')+name)}"><svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><line x1="7" y1="1" x2="7" y2="13"/><line x1="1" y1="7" x2="13" y2="7"/></svg></button></li>`;}).join('')}</ul></section>`;
+}
 function renderCartDrawer(){
   const list=document.getElementById('drawer-items-list');const foot=document.getElementById('drawer-footer');if(!list)return;
   const entries=Object.entries(cart).filter(([,q])=>q>0);
-  if(entries.length===0){SDDevis.watch('drawer', { items: [] }, renderCartDrawer);list.innerHTML=`<div class="cart-empty"><p class="cart-empty-msg">${UI[LANG].emptyCart}</p><a class="btn-outline-dark" href="/boutique" onclick="closeCart(false)">${_sdT('Découvrir la boutique','Browse the shop','Utforska butiken')}</a></div>`;if(foot){foot.hidden=true;foot.style.display='';}return;}
+  if(entries.length===0){list.innerHTML=`<div class="cart-empty"><p class="cart-empty-msg">${UI[LANG].emptyCart}</p><a class="btn-outline-dark" href="/boutique" onclick="closeCart(false)">${_sdT('Découvrir la boutique','Browse the shop','Utforska butiken')}</a></div>`;if(foot){foot.hidden=true;foot.style.display='';}return;}
   if(foot){foot.hidden=false;foot.style.display='';}
-  const quote = SDDevis.watch('drawer', SDDevis.cartPreview(), renderCartDrawer);
-  const option = SDDevis.select(quote, window._deliveryMode);
   let total=0;
   const rows=entries.map(([key,qty])=>{
     const ri=key.indexOf('_');const idStr=ri===-1?key:key.slice(0,ri);const variant=ri===-1?undefined:key.slice(ri+1);
     const p=_sdCartLineProd(idStr);if(!p)return'';
     const v=variant?p.variants?.find(x=>x.label===variant):p.variants?.[0];
-    const base=v?v.price:p.price;const onSale=!!(window.SDPrice&&SDPrice.active(p));const eff=window.SDPrice?SDPrice.effective(base,p):base;const quoted=SDDevis.line(quote,String(p.uuid||idStr),variant);const line=quoted?SDDevis.number(quoted.totalMinor):eff*qty;total+=line;
+    const base=v?v.price:p.price;const onSale=!!(window.SDPrice&&SDPrice.active(p));const eff=window.SDPrice?SDPrice.effective(base,p):base;const line=eff*qty;total+=line;
     const name=(p.name&&(p.name[LANG]||p.name.fr))||'';const nm=_sdAttr(name);
     const url=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(idStr)?sdProductUrl({name:p.name,uuid:idStr}):'';
     const price=onSale?`<span class="cart-row-price-old">${fmtPrice(base*qty)}</span><span class="cart-row-price cart-row-price--sale">${fmtPrice(line)}</span>`:`<span class="cart-row-price">${fmtPrice(line)}</span>`;
     const thumb=p.photo?`<img src="${_sdAttr(sdThumb(p.photo,300))}" alt="" width="60" height="60" loading="lazy" decoding="async">`:'';
     return`<li class="cart-row" data-key="${_sdAttr(key)}"><div class="cart-row-thumb">${thumb}</div><div class="cart-row-info"><p class="cart-row-name">${url?`<a href="${_sdAttr(url)}" onclick="closeCart(false)">${nm}</a>`:nm}</p><p class="cart-row-sub">${_sdAttr(variant||p.weight||'')}</p>${sdPreorder(p)?`<p class="cart-row-pre">${_sdAttr(sdPreorderLabel()+(sdPreorderShipText(p)?' · '+sdPreorderShipText(p):''))}</p>`:''}<div class="cart-qty" role="group" aria-label="${_sdAttr(_sdT('Quantité : ','Quantity: ','Antal: ')+name)}"><button type="button" class="cq-btn" data-cart-act="dec" aria-label="${_sdT('Retirer un','Remove one','Ta bort en')}">−</button><span class="cq-num">${qty}</span><button type="button" class="cq-btn" data-cart-act="inc" aria-label="${_sdT('Ajouter un','Add one','Lägg till en')}">+</button></div></div><div class="cart-row-side">${price}<button type="button" class="cart-del" data-cart-act="del" aria-label="${_sdAttr(_sdT('Retirer du panier : ','Remove from cart: ','Ta bort ur korgen: ')+name)}">${_sdIcons.close}</button></div></li>`;
   }).join('');
-  list.innerHTML = `<ul class="cart-rows">${rows}</ul>`;
-  const text = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
-  text('cart-total-price', option ? SDDevis.amount(option.subtotalMinor) : fmtPrice(total));
-  const discountRow = document.getElementById('cart-discount-row');
-  if (discountRow) discountRow.hidden = !(option?.discountMinor > 0);
-  text('cart-discount-price', option?.discountMinor > 0 ? '−' + SDDevis.amount(option.discountMinor) : '');
-  text('cart-ship-price', option ? SDDevis.amount(option.shippingMinor) : '—');
-  text('cart-grand-total', option ? SDDevis.amount(option.totalMinor) : '—');
-  text('cart-grand-label', option?.status === 'estimate' ? _sdT('Total estimé', 'Estimated total', 'Beräknat totalpris') : _sdT('Total', 'Total', 'Totalt'));
-  text('cart-ship-note', option ? SDDevis.method(option) : SDDevis.status(quote));
+  const fr=SD_SHIP.rules(false),eu=SD_SHIP.rules(true);
+  const remaining=fr.threshold-total;const free=remaining<=0;const shipCost=free?0:fr.cost;
+  list.innerHTML=`<ul class="cart-rows">${rows}</ul>`+_sdDrawerSuggHTML(remaining);
+  const set=(id,h)=>{const el=document.getElementById(id);if(el)el.innerHTML=h;};
+  set('cart-total-price',fmtPrice(total));
+  set('cart-ship-price',free?`<span class="cart-ship-free">${_sdT('Offerte','Free','Gratis')}</span>`:fmtPrice(shipCost));
+  set('cart-grand-total',fmtPrice(total+shipCost)+sdSekSpan(total+shipCost));
+  const pct=fr.threshold>0?Math.min(100,total/fr.threshold*100):100;
+  const promo=SD_SHIP.label(LANG);
+  const msg=!free?_sdT(`Plus que ${fmtPrice(remaining)} pour la livraison offerte en France`,`${fmtPrice(remaining)} away from free delivery in France`,`${fmtPrice(remaining)} kvar till fri frakt i Frankrike`):(promo||_sdT('Livraison offerte en France','Free delivery in France','Fri frakt i Frankrike'));
+  const euTxt=_sdT(`Europe : ${fmtPrice(eu.cost)}, offerte dès ${sdPriceShort(eu.threshold)}`,`Europe: ${fmtPrice(eu.cost)}, free from ${sdPriceShort(eu.threshold)}`,`Europa: ${fmtPrice(eu.cost)}, fri frakt från ${sdPriceShort(eu.threshold)}`);
+  set('cart-ship-note',`<span class="ship-bar" aria-hidden="true"><span class="ship-bar-fill" style="width:${pct.toFixed(1)}%"></span></span><span class="cart-ship-msg${free?' is-free':''}">${_sdAttr(msg)}</span><span class="cart-ship-eu">${euTxt}</span>`);
 }
 
 /* ── Surcouches : panier, menu, recherche, suggestion, aide au paiement ──

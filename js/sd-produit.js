@@ -415,18 +415,18 @@ function renderPdpDevis() {
   }
   if (stickyQuote) stickyQuote.hidden = true;
   const direct = showPdpDirectPurchase();
-  if (trustShipping) trustShipping.hidden = true;
-  if (trust) trust.textContent = '';
-  if (sdIsOut(product)) {
-    ship.textContent = '';
-    return;
-  }
+  /* RETOUR TEMPORAIRE (audit P0 v2, 13/12/2026) : affichage de e9dc663 (ligne de
+     livraison + « Livraison offerte dès … »), sans « Total estimé » port compris. */
+  ship.textContent = (sdIsOut(product) || product.pickup_only || product.frais) ? '' : sdShipLine();
+  if (trust) { const r = SD_SHIP.rules(false); trust.textContent = _T('Livraison offerte dès ', 'Free delivery from ', 'Fri frakt från ') + sdPriceShort(r.threshold); }
+  if (trustShipping) trustShipping.hidden = !trust;
+  if (sdIsOut(product)) return;
   const item = { id: product.uuid || product.id, quantity: pdpQtyVal };
   if (selectedVariant?.label) item.variant = selectedVariant.label;
   const quote = SDDevis.watch('product', { items: [item], country: SD_SITE.defaultCountry }, renderPdpDevis);
   const preferred = product.pickup_only ? 'pickup' : product.frais ? 'domicile_frais' : 'mondial_relay';
   const option = SDDevis.select(quote, preferred);
-  if (!option) { ship.textContent = SDDevis.status(quote); return; }
+  if (!option) return;
   const line = SDDevis.line(quote, String(item.id), item.variant);
   if (line) {
     const price = SDDevis.amount(line.unitMinor);
@@ -435,23 +435,6 @@ function renderPdpDevis() {
     if (sticky) sticky.textContent = price;
   }
   if (direct) direct.hidden = false;
-  const detail = SDDevis.method(option);
-  const total = SDDevis.amount(option.totalMinor);
-  const shipping = SDDevis.amount(option.shippingMinor);
-  ship.textContent = _T(
-    'Total estimé : ' + total + ' · ' + detail + ' (' + shipping + ' de livraison)',
-    'Estimated total: ' + total + ' · ' + detail + ' (' + shipping + ' shipping)',
-    'Beräknat totalpris: ' + total + ' · ' + detail + ' (' + shipping + ' i frakt)',
-  );
-  if (stickyQuote) {
-    stickyQuote.textContent = _T('Estimé : ', 'Estimated: ', 'Beräknat: ') + total + ' · ' + detail;
-    stickyQuote.hidden = false;
-  }
-  if (trust && option.seuilFrancoMinor > 0 && option.mode !== 'pickup') {
-    trust.textContent = _T('Port de base offert dès ', 'Free standard shipping from ', 'Fri grundfrakt från ')
-      + SDDevis.amount(option.seuilFrancoMinor);
-    if (trustShipping) trustShipping.hidden = false;
-  }
 }
 
 function updatePrice() {
