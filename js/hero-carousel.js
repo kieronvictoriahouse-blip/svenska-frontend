@@ -72,8 +72,46 @@
   }
   function visible(s, today) {
     var content = s && (s.kind === 'html' ? (s.html_fr || s.html_en || s.html_sv) : s.image_url);
-    return !!content && (!s.starts_on || today >= String(s.starts_on).slice(0, 10)) && (!s.ends_on || today <= String(s.ends_on).slice(0, 10));
+    return !!content && (!s.starts_on || today >= String(s.starts_on).slice(0, 10)) && (!s.ends_on || today <= String(s.ends_on).slice(0, 10)) && !pointsToUnavailable(s);
   }
+
+  /* Une bannière qui mène à une fiche produit absente du catalogue ou épuisée
+     n'est pas montrée (le clic finissait sur « Ce produit n'est plus
+     disponible »). Elle revient d'elle-même quand le produit est de nouveau en
+     vente. Le catalogue vient de sd-api-client (événement sdapi:ready) ; la
+     dernière liste connue est gardée pour la visite suivante. Tant qu'aucun
+     catalogue n'est connu, rien n'est masqué. */
+  var DISPO_KEY = 'sd_hero_dispo_v1';
+  var dispo = null;      // { '9fdcd606': true, ... } : préfixes d'identifiant en vente
+  try { var dr = localStorage.getItem(DISPO_KEY); if (dr) dispo = JSON.parse(dr); } catch (e) { dispo = null; }
+  function productRefs(s) {
+    var h = [s.link_url, s.link2_url, s.html_fr, s.html_en, s.html_sv].join(' ');
+    var re = /\/produit\/[a-z0-9-]*?([0-9a-f]{8})(?=[^0-9a-z-]|$)/gi, m, out = [];
+    while ((m = re.exec(h))) out.push(m[1].toLowerCase());
+    return out;
+  }
+  function pointsToUnavailable(s) {
+    if (!dispo) return false;
+    var refs = productRefs(s);
+    for (var i = 0; i < refs.length; i++) if (!dispo[refs[i]]) return true;
+    return false;
+  }
+  function setCatalog(products) {
+    if (!Array.isArray(products) || !products.length) return;
+    var next = {};
+    products.forEach(function (p) {
+      var id = String(p.uuid || p.id || '').toLowerCase();
+      // Même règle que la boutique (sdIsOut, app.js) quand elle est chargée.
+      var out = typeof window.sdIsOut === 'function' ? window.sdIsOut(p)
+        : !!(p.trackStock != null ? p.trackStock : p.track_stock) && typeof p.stock === 'number' && p.stock <= 0 && !p.preorder;
+      if (id.length >= 8 && !out) next[id.slice(0, 8)] = true;
+    });
+    var changed = JSON.stringify(next) !== JSON.stringify(dispo);
+    dispo = next;
+    try { localStorage.setItem(DISPO_KEY, JSON.stringify(next)); } catch (e) {}
+    if (changed && cfg) render(cfg);
+  }
+  window.addEventListener('sdapi:ready', function (e) { setCatalog((e.detail && e.detail.products) || window.PRODUCTS); });
 
   /* « Code HTML » : le design collé s'affiche dans un cadre sandbox — aucun
      script n'y tourne, il n'a accès ni aux cookies ni au panier, et son CSS
@@ -437,6 +475,8 @@
       render(next);
     })
     .catch(function () {});
+
+  if (Array.isArray(window.PRODUCTS) && window.PRODUCTS.length) setCatalog(window.PRODUCTS);
 
   window.SDHero = { setLang: function () { if (slides.length) fillTexts(); } };
 })();
