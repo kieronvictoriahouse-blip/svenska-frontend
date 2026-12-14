@@ -141,8 +141,6 @@ table.lignes { width: 100%; border-collapse: collapse; margin-top: 18px; font-si
 .coord .montant { font-family: var(--f-titre); font-size: 22px; font-weight: 600; line-height: 1.1; }
 .coord b { font-weight: 600; letter-spacing: .4px; }
 .copier { flex: none; font-size: 13px; }
-.ou { display: flex; align-items: center; gap: 14px; margin-top: 24px; font-size: 12.5px; color: var(--gris); text-transform: uppercase; letter-spacing: 2px; }
-.ou::before, .ou::after { content: ""; flex: 1; border-top: 1px solid var(--trait); }
 .solde-n { margin-top: 18px; }
 
 .merci { margin-top: 34px; display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
@@ -186,7 +184,7 @@ table.lignes { width: 100%; border-collapse: collapse; margin-top: 18px; font-si
   @page { size: A4; margin: 12mm; }
   body { background: #fff; font-size: 12px; }
   .cadre { max-width: none; padding: 0; }
-  .bandeau, .test, .actions-doc, .form-accord, .payer, .no-print, .copier, .erreur { display: none !important; }
+  .bandeau, .test, .actions-doc, .form-accord, .payer, .copier, .erreur { display: none !important; }
   .coord { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .doc { box-shadow: none; }
   .doc-in { padding: 18px 8px 8px; }
@@ -203,6 +201,6 @@ table.lignes { width: 100%; border-collapse: collapse; margin-top: 18px; font-si
     <div class="squel"></div><div class="squel" style="max-width:300px"></div><div class="squel" style="max-width:360px"></div>
   </div>
 </main>
-<script src="js/bon-de-commande.js?v=2"></script>
+<script src="js/bon-de-commande.js?v=3"></script>
 </body>
 </html>
