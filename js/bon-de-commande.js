@@ -1,4 +1,6 @@
-/* Bon de commande B2B : lecture, signature en ligne, acompte par Stripe.
+/* Bon de commande B2B : lecture, signature en ligne, puis acompte par
+ * virement (coordonnées du bon, le client annonce l'avoir fait) ou par
+ * carte (Stripe).
  *
  * Le contenu du bon (client, lignes, prix) n'est jamais dans ce dépôt : la
  * page le lit sur /api/bon-commande avec le jeton du lien (?t=…). Les
@@ -175,17 +177,79 @@
     }
   }
 
-  /* ── Bouton de paiement (bon signé, acompte pas encore réglé) ─── */
-  function zonePaiement(bon, zone, texteAvant) {
+  /* ── Règlement de l'acompte (bon signé) ────────────────────────── */
+  function virementDe(bon) {
+    var v = ((bon.document || {}).paiement || {}).virement;
+    return v && v.iban ? v : null;
+  }
+
+  function copierTexte(texte, btn) {
+    navigator.clipboard.writeText(texte).then(function () {
+      btn.textContent = 'Copié ✓';
+      setTimeout(function () { btn.textContent = 'Copier'; }, 2000);
+    }, function () { /* copie refusée : l'IBAN reste lisible et sélectionnable */ });
+  }
+
+  /* Coordonnées du virement : imprimées avec le bon signé. */
+  function coordonnees(bon, v) {
     var m = bon.montants || {};
+    var copier = null;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      copier = h('button', { type: 'button', class: 'lien copier', text: 'Copier', 'aria-label': 'Copier l’IBAN' });
+      copier.addEventListener('click', function () { copierTexte(v.iban.replace(/\s+/g, ''), copier); });
+    }
+    var lignes = [
+      ['Titulaire', h('dd', { text: v.titulaire || '' })],
+      ['IBAN', h('dd', null, [h('span', { class: 'iban', text: v.iban }), copier])],
+      ['BIC', h('dd', { text: v.bic || '' })],
+      v.banque ? ['Banque', h('dd', { text: v.banque })] : null,
+      ['Montant', h('dd', null, [h('span', { class: 'montant', text: fmt(m.acompte) })])],
+      ['Libellé à indiquer', h('dd', null, [h('b', { text: bon.reference })])],
+    ];
+    var enfants = [];
+    lignes.forEach(function (l) { if (l) enfants.push(h('dt', { text: l[0] }), l[1]); });
+    return h('dl', { class: 'coord' }, enfants);
+  }
+
+  function zonePaiement(bon, zone) {
+    var m = bon.montants || {};
+    var v = virementDe(bon);
     var err = h('p', { class: 'erreur', role: 'alert', hidden: true });
-    var btn = h('button', { class: 'btn', type: 'button', text: 'Payer l’acompte · ' + fmt(m.acompte) });
-    btn.addEventListener('click', function () { envoyer({ t: jeton }, btn, err, 'Ouverture du paiement…'); });
-    zone.appendChild(h('div', { class: 'payer' }, [
-      texteAvant ? h('p', { class: 'securise', text: texteAvant }) : null,
-      btn,
-      h('p', { class: 'securise', text: 'Paiement sécurisé par Stripe. Le solde de ' + fmt(m.solde) + ' sera facturé à la livraison.' }),
-      err,
+    var carte = h('button', { class: v ? 'btn btn-sec' : 'btn', type: 'button', text: (v ? 'Payer par carte · ' : 'Payer l’acompte · ') + fmt(m.acompte) });
+    carte.addEventListener('click', function () { envoyer({ t: jeton, paiement: 'carte' }, carte, err, 'Ouverture du paiement…'); });
+
+    var blocs = [h('h3', { text: 'Régler l’acompte de ' + fmt(m.acompte) })];
+    if (v) {
+      var vir = h('button', { class: 'btn', type: 'button', text: 'J’ai effectué le virement' });
+      vir.addEventListener('click', function () { envoyer({ t: jeton, paiement: 'virement' }, vir, err, 'Enregistrement…'); });
+      blocs.push(
+        h('div', { class: 'option' }, [
+          h('div', { class: 'option-t', text: 'Par virement bancaire' }),
+          coordonnees(bon, v),
+          h('div', { class: 'payer' }, [
+            vir,
+            h('p', { class: 'securise', text: 'Cliquez une fois le virement passé : cette page affichera « Acompte reçu » dès son arrivée sur notre compte.' }),
+          ]),
+        ]),
+        h('p', { class: 'ou no-print', text: 'ou' }),
+        h('div', { class: 'option no-print' }, [
+          h('div', { class: 'option-t', text: 'Par carte bancaire' }),
+          h('div', { class: 'payer' }, [carte, h('p', { class: 'securise', text: 'Paiement sécurisé par Stripe.' })]),
+        ]));
+    } else {
+      blocs.push(h('div', { class: 'payer' }, [carte, h('p', { class: 'securise', text: 'Paiement sécurisé par Stripe.' })]));
+    }
+    blocs.push(err, h('p', { class: 'securise solde-n', text: 'Le solde de ' + fmt(m.solde) + ' sera facturé à la livraison.' }));
+    zone.appendChild(h('div', { class: 'reglement' }, blocs));
+  }
+
+  function zoneVirementAnnonce(bon, zone) {
+    var m = bon.montants || {};
+    var v = virementDe(bon);
+    zone.appendChild(h('div', { class: 'reglement' }, [
+      h('h3', { text: 'Virement de l’acompte annoncé' }),
+      h('p', { class: 'securise', text: 'Indiqué le ' + fmtDate(bon.virement_annonce_le, true) + '. Le solde de ' + fmt(m.solde) + ' sera facturé à la livraison.' }),
+      v ? h('div', { class: 'option' }, [h('div', { class: 'option-t', text: 'Rappel des coordonnées' }), coordonnees(bon, v)]) : null,
     ]));
   }
 
@@ -199,8 +263,16 @@
       });
       var d = await r.json().catch(function () { return {}; });
       if (r.ok && d.url) { location.href = d.url; return; }
+      /* Signé, ou virement annoncé : on réaffiche le bon à jour, à
+         l'endroit du règlement. */
+      if (r.ok) {
+        await charger();
+        var reg = page.querySelector('.reglement');
+        if (reg) reg.scrollIntoView({ block: 'start' });
+        return;
+      }
       /* Signé mais paiement pas parti : on réaffiche le bon signé, avec
-         le seul bouton de paiement, et le message d'erreur dessous. */
+         ses moyens de paiement, et le message d'erreur en tête. */
       if (d.signe) { await charger(d.error || 'Le paiement n’a pas pu démarrer.'); return; }
       err.textContent = d.error || 'Une erreur est survenue, réessayez.';
       err.hidden = false;
@@ -216,6 +288,9 @@
     var cl = (bon.document || {}).client || {};
     var sug = cl.signataire || {};
     var m = bon.montants || {};
+    /* Avec un virement proposé, on signe d'abord puis on choisit le moyen
+       de paiement ; sans virement, la signature mène droit à Stripe. */
+    var v = virementDe(bon);
 
     function champ(id, label, attrs, large, opt) {
       var input = h(attrs.tag || 'input', Object.assign({ id: id, name: id }, attrs, { tag: null }));
@@ -247,8 +322,10 @@
       h('input', { type: 'text', name: 'website', tabindex: '-1', autocomplete: 'off', class: 'vh', 'aria-hidden': 'true' }),
       h('p', { class: 'erreur', id: 'form-err', role: 'alert', hidden: true }),
       h('div', { class: 'payer' }, [
-        h('button', { class: 'btn', type: 'submit', id: 'signer', text: 'Signer et payer l’acompte · ' + fmt(m.acompte) }),
-        h('p', { class: 'securise', text: 'Vous serez dirigé(e) vers le paiement sécurisé Stripe. Le solde de ' + fmt(m.solde) + ' sera facturé à la livraison.' }),
+        h('button', { class: 'btn', type: 'submit', id: 'signer', text: v ? 'Signer le bon de commande' : 'Signer et payer l’acompte · ' + fmt(m.acompte) }),
+        h('p', { class: 'securise', text: v
+          ? 'Vous réglerez ensuite l’acompte de ' + fmt(m.acompte) + ' par virement ou par carte. Le solde de ' + fmt(m.solde) + ' sera facturé à la livraison.'
+          : 'Vous serez dirigé(e) vers le paiement sécurisé Stripe. Le solde de ' + fmt(m.solde) + ' sera facturé à la livraison.' }),
       ]),
     ]);
     zone.appendChild(f);
@@ -285,7 +362,7 @@
       envoyer({
         t: jeton, nom: v('nom'), fonction: v('fonction'), email: v('email'), reference_client: v('reference_client'),
         adresse_livraison: v('adresse_livraison'), mention: v('mention'), accepte: true, image: pad.image(),
-        website: f.querySelector('[name=website]').value,
+        website: f.querySelector('[name=website]').value, paiement: v ? undefined : 'carte',
       }, f.querySelector('#signer'), err, 'Signature en cours…');
     });
   }
@@ -369,11 +446,15 @@
     } else if (bon.statut === 'paiement_en_cours') {
       page.appendChild(bandeau('', 'Paiement en cours de validation',
         'Votre paiement a bien été transmis. Il sera confirmé dès que votre banque l’aura validé : nous vous écrirons à ce moment-là.'));
+    } else if (bon.statut === 'virement_annonce') {
+      page.appendChild(bandeau('ok', 'Merci, virement noté',
+        'Vous avez indiqué avoir fait le virement de l’acompte de ' + fmt(m.acompte) + '. Cette page affichera « Acompte reçu » dès son arrivée sur notre compte.'));
     } else if (message) {
       page.appendChild(bandeau('alerte', null, message));
     } else if (bon.statut === 'signe') {
       page.appendChild(bandeau('', 'Bon de commande signé',
-        'Votre signature est enregistrée. Il reste à régler l’acompte de ' + fmt(m.acompte) + ' pour lancer la commande.'));
+        'Votre signature est enregistrée. Il reste à régler l’acompte de ' + fmt(m.acompte)
+        + (virementDe(bon) ? ', par virement ou par carte (en bas de page),' : '') + ' pour lancer la commande.'));
     } else if (bon.expire) {
       page.appendChild(bandeau('alerte', 'Ce bon de commande a expiré', 'Écrivez-nous à ' + CONTACT + ' : nous vous en enverrons un nouveau.'));
     }
@@ -387,9 +468,10 @@
     } else if (bon.signature) {
       rendreSigne(bon, zone);
       if (bon.statut === 'signe') zonePaiement(bon, zone);
+      else if (bon.statut === 'virement_annonce') zoneVirementAnnonce(bon, zone);
     }
 
-    if (bon.statut === 'signe' || bon.statut === 'acompte_paye' || bon.statut === 'paiement_en_cours') {
+    if (bon.statut === 'signe' || bon.statut === 'virement_annonce' || bon.statut === 'acompte_paye' || bon.statut === 'paiement_en_cours') {
       page.appendChild(h('div', { class: 'actions-doc' }, [
         h('button', { class: 'btn btn-sec', type: 'button', text: 'Imprimer / enregistrer en PDF', onclick: function () { window.print(); } }),
       ]));
@@ -430,5 +512,5 @@
 
   if (!jeton) { erreurPage('Lien incomplet', 'Ouvrez le lien complet reçu par e-mail, ou écrivez-nous à ' + CONTACT + '.'); return; }
   if (retour === 'ok') attendrePaiement();
-  else charger(retour === 'annule' ? 'Paiement interrompu : votre signature est bien enregistrée, vous pouvez régler l’acompte ci-dessous.' : null);
+  else charger(retour === 'annule' ? 'Paiement par carte interrompu : votre signature est bien enregistrée, vous pouvez régler l’acompte en bas de page.' : null);
 })();

@@ -127,6 +127,24 @@ table.lignes { width: 100%; border-collapse: collapse; margin-top: 18px; font-si
 .signe img { width: 100%; height: auto; border-bottom: 1px solid var(--trait); }
 .empreinte { font-size: 11px; color: var(--gris); margin-top: 10px; overflow-wrap: anywhere; }
 
+.reglement { margin-top: 24px; border-top: 1px solid var(--trait); padding-top: 22px; }
+.reglement h3 { font-family: var(--f-titre); font-size: 26px; font-weight: 500; line-height: 1.2; color: var(--encre); margin-bottom: 4px; }
+.option { margin-top: 18px; }
+.option-t { font-size: 10.5px; font-weight: 600; letter-spacing: 2.4px; text-transform: uppercase; color: var(--or); margin-bottom: 8px; }
+.option .payer { margin-top: 14px; }
+.coord { display: grid; grid-template-columns: 160px 1fr; background: var(--or-pale); border: 1px solid var(--trait); padding: 4px 18px; }
+.coord dt, .coord dd { padding: 9px 0; border-bottom: 1px solid var(--trait); font-size: 14px; }
+.coord dt { color: var(--gris); }
+.coord dd { color: var(--encre); display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.coord dt:last-of-type, .coord dd:last-of-type { border-bottom: 0; }
+.coord .iban { font-size: 15.5px; font-weight: 500; letter-spacing: .4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.coord .montant { font-family: var(--f-titre); font-size: 22px; font-weight: 600; line-height: 1.1; }
+.coord b { font-weight: 600; letter-spacing: .4px; }
+.copier { flex: none; font-size: 13px; }
+.ou { display: flex; align-items: center; gap: 14px; margin-top: 24px; font-size: 12.5px; color: var(--gris); text-transform: uppercase; letter-spacing: 2px; }
+.ou::before, .ou::after { content: ""; flex: 1; border-top: 1px solid var(--trait); }
+.solde-n { margin-top: 18px; }
+
 .merci { margin-top: 34px; display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
 .merci em { font-family: var(--f-titre); font-size: 20px; color: var(--texte); }
 .merci small { display: block; font-size: 10.5px; letter-spacing: 2.4px; text-transform: uppercase; color: var(--encre); font-weight: 600; margin-top: 4px; }
@@ -159,13 +177,17 @@ table.lignes { width: 100%; border-collapse: collapse; margin-top: 18px; font-si
   .accord { padding: 18px 14px 20px; }
   .btn { width: 100%; }
   .payer { align-items: stretch; }
+  .coord { grid-template-columns: 1fr; padding: 4px 14px; }
+  .coord dt { border-bottom: 0; padding: 9px 0 0; font-size: 12.5px; }
+  .coord dd { padding-top: 2px; }
 }
 
 @media print {
   @page { size: A4; margin: 12mm; }
   body { background: #fff; font-size: 12px; }
   .cadre { max-width: none; padding: 0; }
-  .bandeau, .test, .actions-doc, .form-accord, .payer { display: none !important; }
+  .bandeau, .test, .actions-doc, .form-accord, .payer, .no-print, .copier, .erreur { display: none !important; }
+  .coord { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .doc { box-shadow: none; }
   .doc-in { padding: 18px 8px 8px; }
   .lignes thead th { background: var(--vert) !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -181,6 +203,6 @@ table.lignes { width: 100%; border-collapse: collapse; margin-top: 18px; font-si
     <div class="squel"></div><div class="squel" style="max-width:300px"></div><div class="squel" style="max-width:360px"></div>
   </div>
 </main>
-<script src="js/bon-de-commande.js?v=1"></script>
+<script src="js/bon-de-commande.js?v=2"></script>
 </body>
 </html>
