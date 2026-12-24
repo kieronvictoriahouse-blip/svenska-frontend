@@ -721,35 +721,40 @@ function sdAfficherPrecommande(p){
     ?_sdT('Votre panier contient un article en pré-commande : toute la commande partira ensemble, à partir du '+d+'.','Your cart contains a pre-order item: the whole order will ship together, from '+d+'.','Din varukorg innehåller en förbeställd vara: hela beställningen skickas tillsammans, från '+d+'.')
     :_sdT('Votre panier contient un article en pré-commande : toute la commande partira ensemble, dès sa réception.','Your cart contains a pre-order item: the whole order will ship together, as soon as it arrives.','Din varukorg innehåller en förbeställd vara: hela beställningen skickas tillsammans, så snart den kommer.');
 }
-/* Pause des expéditions (dates de Paris). Les commandes passées du jeudi 10
-   au lundi 14 décembre 2026 partent le mardi 15. Le mot s'affiche sur
-   l'accueil et dans le panier dès le 9 (on prévient avant), puis disparaît
-   seul après le 14. Du 10 au 14, le panier et la page de confirmation
-   annoncent l'expédition du 15 au lieu de « sous 24 à 48 h ».
+/* Pause des expéditions (dates de Paris). Du 24 décembre 2026 au 1er janvier
+   2027, la boutique prend les commandes et les envois se font à partir du
+   samedi 2 janvier. Pendant la période : bandeau en haut de toutes les pages,
+   mot dans le panier, et date d'envoi au lieu de « sous 24 à 48 h » (boutique,
+   panier, page de confirmation). Tout disparaît seul le 2 janvier.
    Pour une autre pause : changer les dates et les textes, et remettre actif à true.
-   actif:false coupe tout (mot, ligne du panier, étape de confirmation). */
-var SD_PAUSE={actif:false,annonce:'2026-12-09',du:'2026-12-10',au:'2026-12-14',
+   actif:false coupe tout. */
+var SD_PAUSE={actif:true,annonce:'2026-12-24',du:'2026-12-24',au:'2027-01-01',
+  bandeau:{
+    fr:'Noël : la boutique reste ouverte. Envois à partir du samedi 2 janvier.',
+    en:'Christmas: our shop stays open. Orders ship from Saturday 2 January.',
+    sv:'Jul: butiken är öppen. Vi skickar från lördag 2 januari.'},
   mot:{
-    fr:'Les commandes passées du jeudi 10 au lundi 14 décembre inclus seront expédiées le mardi 15 décembre.',
-    en:'Orders placed from Thursday 10 to Monday 14 December inclusive will ship on Tuesday 15 December.',
-    sv:'Beställningar som görs torsdag 10 till och med måndag 14 december skickas tisdag 15 december.'},
-  envoi:{fr:'Expédition le mardi 15 décembre',en:'Ships on Tuesday 15 December',sv:'Skickas tisdag 15 december'},
-  etape:{fr:'Votre colis sera préparé et expédié le mardi 15 décembre.',en:'Your parcel will be packed and shipped on Tuesday 15 December.',sv:'Ditt paket packas och skickas tisdag 15 december.'}};
+    fr:'Vous pouvez commander dès maintenant : votre commande sera expédiée à partir du samedi 2 janvier.',
+    en:'You can order now: your order will ship from Saturday 2 January.',
+    sv:'Du kan beställa nu: din beställning skickas från lördag 2 januari.'},
+  envoi:{fr:'Expédié à partir du samedi 2 janvier',en:'Ships from Saturday 2 January',sv:'Skickas från lördag 2 januari'},
+  offerte:{fr:'Livraison offerte : colis expédié à partir du samedi 2 janvier.',en:'Free delivery: parcel ships from Saturday 2 January.',sv:'Fri frakt: paketet skickas från lördag 2 januari.'},
+  etape:{fr:'Votre colis sera préparé et expédié à partir du samedi 2 janvier.',en:'Your parcel will be packed and shipped from Saturday 2 January.',sv:'Ditt paket packas och skickas från lördag 2 januari.'}};
 /* avance = true : période du mot (dès l'annonce) ; sinon commandes concernées */
 function sdPauseActive(avance){if(!SD_PAUSE.actif)return false;var t=_sdToday();return t>=(avance?SD_PAUSE.annonce:SD_PAUSE.du)&&t<=SD_PAUSE.au;}
 function sdPauseTexte(k){var o=SD_PAUSE[k];return o[LANG]||o.fr;}
+/* Bandeau en haut de page (renderHeader) */
+function sdPauseBandeau(){return sdPauseActive(true)?'<div class="sd-pause-bar" role="note">'+_sdTri('p',SD_PAUSE.bandeau)+'</div>':'';}
+/* Le mot du panier */
 function sdAfficherPause(){
   if(!sdPauseActive(true)||document.getElementById('sd-pause-note'))return;
   var panier=document.getElementById('cart-page-root');
-  var ancre=panier||(document.querySelector('main.home-main')&&document.querySelector('body > .hero'));
-  if(!ancre||!ancre.parentNode)return;
+  if(!panier||!panier.parentNode)return;
   var n=document.createElement('div');n.id='sd-pause-note';n.setAttribute('role','note');
-  n.style.cssText=panier
-    ?'margin:0 0 20px;padding:14px 18px;background:color-mix(in srgb,var(--lingon) 9%,var(--snow));border:1px solid color-mix(in srgb,var(--lingon) 35%,var(--snow));border-radius:1px;font-family:var(--font-body);font-size:16px;line-height:1.55;color:var(--slate);'
-    :'padding:14px 20px;background:color-mix(in srgb,var(--lingon) 9%,var(--snow));border-bottom:1px solid color-mix(in srgb,var(--lingon) 35%,var(--snow));text-align:center;font-family:var(--font-body);font-size:17px;line-height:1.5;color:var(--slate);';
+  n.style.cssText='margin:0 0 20px;padding:14px 18px;background:color-mix(in srgb,var(--lingon) 9%,var(--snow));border:1px solid color-mix(in srgb,var(--lingon) 35%,var(--snow));border-radius:1px;font-family:var(--font-body);font-size:16px;line-height:1.55;color:var(--slate);';
   n.innerHTML=_sdTri('p',SD_PAUSE.mot);
   n.firstChild.style.cssText='max-width:780px;margin:0 auto;text-wrap:pretty;';
-  ancre.parentNode.insertBefore(n,ancre);
+  panier.parentNode.insertBefore(n,panier);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sdAfficherPause);else sdAfficherPause();
 /* Affiche le recalage DANS la page panier (plus d'alerte bloquante du
@@ -1207,6 +1212,7 @@ function renderHeader(activePage=''){
   const I=_sdIcons;const ann=_sdAnnText();
   const LANGS_LBL=' role="group" aria-label="Langue · Language · Språk"';
   return `<a class="skip-link" href="${_sdAttr(location.pathname+location.search)}#contenu"${_sdTx('Hoppa till innehållet','Aller au contenu','Skip to content')}</a>`
+  +sdPauseBandeau()
   +`<div class="lang-bar"${LANGS_LBL}>${_sdLangBtns()}</div>`
   +`<div class="announcement" data-sv="${_sdAttr(_sdAnn(ann.sv))}" data-fr="${_sdAttr(_sdAnn(ann.fr))}" data-en="${_sdAttr(_sdAnn(ann.en))}">${_sdAnn(ann[LANG]||ann.fr)}</div>`
   +sdSeasonBannerHTML()

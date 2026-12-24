@@ -91,6 +91,10 @@ button { cursor:pointer; font-family:inherit; }
   font-family:var(--font-ui); font-size:11px; letter-spacing:2px; text-transform:uppercase;
   line-height:18px;
 }
+/* Pause des expéditions (SD_PAUSE) : bandeau clair en haut de toutes les pages */
+.sd-pause-bar { background:var(--snow); color:var(--slate); border-bottom:1px solid var(--linen); padding:12px 20px; text-align:center; }
+.sd-pause-bar p { margin:0 auto; max-width:900px; font-family:var(--font-ui); font-size:14px; line-height:20px; letter-spacing:.6px; text-transform:uppercase; text-wrap:balance; }
+@media (max-width:767px) { .sd-pause-bar { padding:10px 14px; } .sd-pause-bar p { font-size:13px; line-height:19px; letter-spacing:.3px; } }
 /* Bandeau saisonnier (sdSeasonBannerHTML) : aplat taupe, texte à l'encre */
 .sd-season { display:block; text-align:center; background:var(--heather); color:var(--on-heather); padding:9px 16px; font-family:var(--font-ui); font-size:12px; letter-spacing:1px; line-height:18px; }
 .sd-season:hover { text-decoration:underline; text-underline-offset:3px; }

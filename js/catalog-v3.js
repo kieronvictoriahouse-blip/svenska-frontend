@@ -675,7 +675,7 @@
     if (d.empty) return tr(T.shipFrom).replace('{X}', priceShort(d.threshold));
     var left = d.threshold - d.total;
     if (left > 0) return tr(T.shipLeft).replace('{X}', price(left));
-    return tr(T.shipDone);
+    return typeof sdPauseActive === 'function' && sdPauseActive() ? sdPauseTexte('offerte') : tr(T.shipDone);
   }
   function pctOf(d) { return d.threshold > 0 ? Math.min(100, (d.total / d.threshold) * 100).toFixed(1) : '100'; }
 
@@ -718,7 +718,7 @@
       '<p class="c3-shipmsg">' + esc(shipMsg(d)) + '</p>' +
       (d.empty ? '' : totalsHTML(d)) +
       orderHTML(d) +
-      '<div class="c3-trust"><span>' + esc(tr(T.securePay)) + '</span><span>' + esc(tr(T.shipped48)) + '</span></div>' +
+      '<div class="c3-trust"><span>' + esc(tr(T.securePay)) + '</span><span>' + esc(typeof sdPauseActive === 'function' && sdPauseActive() ? sdPauseTexte('envoi') : tr(T.shipped48)) + '</span></div>' +
       '</div>';
     return head + body + foot;
   }
