@@ -730,9 +730,9 @@ function sdAfficherPrecommande(p){
    actif:false coupe tout. */
 var SD_PAUSE={actif:true,annonce:'2026-12-24',du:'2026-12-24',au:'2027-01-01',
   bandeau:{
-    fr:'Fermeture le 24 décembre à 13 h. Commandes en ligne ouvertes, envois à partir du samedi 2 janvier.',
-    en:'We close on 24 December at 1 pm. Online orders stay open and ship from Saturday 2 January.',
-    sv:'Vi stänger den 24 december kl. 13. Du kan beställa online, vi skickar från lördag 2 januari.'},
+    fr:'God jul och gott nytt år ! Fermeture le 24 décembre à 13 h. Commandez en ligne, envois à partir du 2 janvier.',
+    en:'God jul och gott nytt år! We close on 24 December at 1 pm. Order online, we ship from 2 January.',
+    sv:'God jul och gott nytt år! Vi stänger den 24 december kl. 13. Beställ online, vi skickar från 2 januari.'},
   mot:{
     fr:'Vous pouvez commander dès maintenant : votre commande sera expédiée à partir du samedi 2 janvier.',
     en:'You can order now: your order will ship from Saturday 2 January.',
